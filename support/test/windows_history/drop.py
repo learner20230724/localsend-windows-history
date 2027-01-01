@@ -104,6 +104,7 @@ def drop(x,y,mode):
  finally:
   win32api.mouse_event(4,0,0,0,0);time.sleep(.25)
   win32api.SetCursorPos(old)
+ snap(h,mode)
  p.wait()
 drop(x,y,'files')
 print((root/'drop-result.txt').read_text() if (root/'drop-result.txt').exists() else 'no drop')
@@ -112,4 +113,4 @@ assert sorted((root/'drop-result.txt').read_text().splitlines())==['sample-01.pn
 time.sleep(.8)
 drop(x, y + 2*(y3-y), 'text')
 assert (root/'text-result.txt').read_text(encoding='utf-8-sig')=='周六上午九点，湖边集合。'
-print('Unicode drop into RichTextBox passed')
+print('Unicode drop into WPF TextBox passed')

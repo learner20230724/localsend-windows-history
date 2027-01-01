@@ -5,6 +5,21 @@ using System.Windows.Forms;
 using System.Drawing;
 class Receiver: Form {
   [STAThread] static void Main(){
+    if (Environment.GetCommandLineArgs().Contains("text")) {
+      var editor = new System.Windows.Controls.TextBox {AcceptsReturn=true, AllowDrop=true};
+      var win = new System.Windows.Window {Topmost=true, Left=5,Top=100, Width=265,Height=260,Title="Local drop test",Content=editor};
+      editor.PreviewDragEnter+=(s,e)=>Console.WriteLine(String.Join(",",e.Data.GetFormats()));
+      editor.TextChanged+=(s,e)=>{
+        if(editor.Text.Length==0)return;
+        File.WriteAllText("text-result.txt",editor.Text);
+        win.Dispatcher.BeginInvoke(new Action(win.Close));
+      };
+      var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(10)};
+      timer.Tick+=(s,e)=>win.Close();
+      timer.Start();
+      win.ShowDialog();
+      return;
+    }
     Application.EnableVisualStyles();
     Application.Run(new Receiver());
   }
@@ -21,15 +36,6 @@ class Receiver: Form {
         BeginInvoke(new Action(Close));
       }
     };
-    if (Environment.GetCommandLineArgs().Contains("text")) {
-      var editor=new RichTextBox { Dock=DockStyle.Fill, EnableAutoDragDrop=true };
-      editor.TextChanged+=(s,e)=>{
-        if (editor.Text.Length==0) return;
-        File.WriteAllText("text-result.txt",editor.Text);
-        BeginInvoke(new Action(Close));
-      };
-      Controls.Add(editor);
-    }
     var t=new Timer{Interval=12000};
     t.Tick+=(s,e)=>Close();t.Start();
   }

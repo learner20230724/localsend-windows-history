@@ -24,7 +24,8 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           python -m pip install Pillow pywin32
-          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:receiver.exe support\test\windows_history\receiver.cs
+          $wpf="$env:windir\Microsoft.NET\Framework64\v4.0.30319\WPF"
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /r:$wpf\WindowsBase.dll /r:$wpf\PresentationCore.dll /r:$wpf\PresentationFramework.dll /r:System.Xaml.dll /out:receiver.exe support\test\windows_history\receiver.cs
           python support/test/windows_history/drop.py
       - uses: actions/upload-artifact@v6
         if: always()
@@ -33,4 +34,6 @@ jobs:
           path: |
             history.png
             selected.png
+            files.png
+            text.png
             drop-result.txt
