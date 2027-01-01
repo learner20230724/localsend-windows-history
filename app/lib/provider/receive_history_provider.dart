@@ -1,9 +1,11 @@
+import 'dart:io';
+
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
-const _maxHistoryEntries = 30;
+final historyLimit = Platform.isWindows ? 500 : 30;
 
 /// This provider stores the history of received files.
 /// It automatically saves the history to the device's storage.
@@ -63,7 +65,7 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
         timestamp: timestamp,
       ),
       ...state,
-    ].take(_maxHistoryEntries).toList();
+    ].take(historyLimit).toList();
     await notifier._persistence.setReceiveHistory(updated);
     return updated;
   }

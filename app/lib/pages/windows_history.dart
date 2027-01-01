@@ -1,0 +1,342 @@
+part of 'receive_history_page.dart';
+
+class WindowsHistory extends StatefulWidget {
+  final bool compact;
+  const WindowsHistory({super.key, required this.compact});
+  static bool exporting = false;
+  @override
+  State<WindowsHistory> createState() => _WindowsHistoryState();
+}
+
+class _WindowsHistoryState extends State<WindowsHistory> {
+  static const shell = MethodChannel('localsend/history');
+  final focus = FocusNode();
+  final scroll = ScrollController();
+  final selected = <String>{};
+  String? anchor, pressed, lastClick;
+  DateTime lastTime = DateTime(2000);
+  Offset? start, pointer;
+  Rect? marquee;
+  Timer? timer;
+  var initial = <String>{};
+  bool collapse = false, grid = true, guide = false;
+  double size = 122;
+  int columns = 1;
+  double cellWidth = 1, cellHeight = 1;
+  List<ReceiveHistoryEntry> entries = [];
+  String get keyName => 'history_grid_${widget.compact}';
+  bool get ctrl => HardwareKeyboard.instance.isControlPressed;
+  bool get shift => HardwareKeyboard.instance.isShiftPressed;
+  List<ReceiveHistoryEntry> get picked => entries.where((e) => selected.contains(e.id)).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        grid = prefs.getBool(keyName) ?? true;
+        size = prefs.getDouble('history_zoom') ?? 122;
+        guide = widget.compact && !(prefs.getBool('history_learned') ?? false);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    scroll.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void reset() {
+    timer?.cancel();
+    start = pointer = null;
+    marquee = null;
+    pressed = null;
+    collapse = false;
+  }
+
+  Rect bounds(int i) => Rect.fromLTWH((i % columns) * cellWidth, (i ~/ columns) * cellHeight,
+      cellWidth, cellHeight).deflate(4);
+
+  void down(PointerDownEvent e) {
+    if (WindowsHistory.exporting) return;
+    focus.requestFocus();
+    reset();
+    final p = e.localPosition + Offset(0, scroll.offset);
+    final i = (p.dy / cellHeight).floor() * columns + (p.dx / cellWidth).floor();
+    final hit = i >= 0 && i < entries.length && bounds(i).contains(p);
+    final right = e.buttons == 2;
+    if (!right && e.buttons != 1) return;
+    if (!right) start = p;
+    if (!hit) {
+      lastClick = null;
+      initial = ctrl || shift ? {...selected} : {};
+      setState(() => selected..clear()..addAll(initial));
+      return;
+    }
+    final id = entries[i].id;
+    pressed = id;
+    final from = entries.indexWhere((v) => v.id == anchor);
+    setState(() {
+      if (!right && shift && from >= 0) {
+        if (!ctrl) selected.clear();
+        selected.addAll(entries.getRange(math.min(i, from), math.max(i, from)+1).map((v) => v.id));
+      } else {
+        anchor = id;
+        if (!right && ctrl) {
+          if (!selected.add(id)) selected.remove(id);
+        } else if (!selected.contains(id)) {
+          selected..clear()..add(id);
+        } else {
+          collapse = !right;
+        }
+      }
+    });
+    if (right) menu(e.position, entries[i]);
+  }
+
+  void move(PointerMoveEvent e) {
+    if (start == null || e.buttons != 1) return;
+    pointer = e.localPosition;
+    if (marquee == null && (pointer! + Offset(0, scroll.offset) - start!).distance < 5) return;
+    lastClick = null;
+    if (pressed != null) {
+      final drag = selected.contains(pressed);
+      reset();
+      if (drag) export(true);
+      return;
+    }
+    updateBox();
+    timer ??= Timer.periodic(const Duration(milliseconds: 30), (_) {
+      if (!scroll.hasClients || pointer == null) return;
+      final dy = pointer!.dy;
+      final delta = dy < 18 ? -14 : dy > scroll.position.viewportDimension - 18 ? 14 : 0;
+      if (delta == 0) return;
+      final next = (scroll.offset + delta).clamp(0.0, scroll.position.maxScrollExtent).toDouble();
+      if (next != scroll.offset) {
+        scroll.jumpTo(next);
+        updateBox();
+      }
+    });
+  }
+
+  void updateBox() {
+    final rect = Rect.fromPoints(start!, pointer! + Offset(0, scroll.offset));
+    setState(() {
+      marquee = rect.shift(Offset(0, -scroll.offset));
+      selected..clear()..addAll(initial);
+      for (int i = 0; i < entries.length; i++) {
+        if (rect.overlaps(bounds(i))) selected.add(entries[i].id);
+      }
+    });
+  }
+
+  void up(PointerUpEvent e) {
+    final id = pressed;
+    if (start != null && id != null && !ctrl && !shift) {
+      if (collapse) selected..clear()..add(id);
+      final now = DateTime.now();
+      if (lastClick == id && now.difference(lastTime).inMilliseconds < 450) {
+        final index = entries.indexWhere((v) => v.id == id);
+        if (index >= 0) open(entries[index]);
+        lastClick = null;
+      } else {
+        lastClick = id;
+        lastTime = now;
+      }
+    } else {
+      lastClick = null;
+    }
+    setState(reset);
+  }
+
+  void notice(String message) {
+    if (mounted) ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> export(bool drag) async {
+    final items = picked;
+    if (items.isEmpty || WindowsHistory.exporting) return;
+    if (items.every((e) => e.isMessage)) {
+      if (drag) return notice('文字可用 Ctrl+C 复制');
+      await Clipboard.setData(ClipboardData(text: items.map((e) => e.fileName).join('\n')));
+      return;
+    }
+    final paths = items.where((e) => !e.isMessage).map((e) => e.path).whereType<String>().toSet().toList();
+    if (paths.isEmpty || items.any((e) => !e.isMessage && e.path == null)) return notice('文件没有本地路径');
+    if (items.any((e) => e.isMessage)) notice('仅${drag ? "拖出" : "复制"}所选文件，文字保留在历史中');
+    WindowsHistory.exporting = drag;
+    try {
+      await shell.invokeMethod<void>(drag ? 'drag' : 'copy', paths);
+    } on PlatformException {
+      notice('无法读取所选文件，请检查文件是否已移动或删除');
+    } finally {
+      WindowsHistory.exporting = false;
+    }
+  }
+
+  Future<void> open(ReceiveHistoryEntry e) async {
+    if (e.isMessage) {
+      await showDialog<void>(context: context, builder: (c) => AlertDialog(
+        title: Text(e.senderAlias),
+        content: SingleChildScrollView(child: SelectableText(e.fileName)),
+        actions: [
+          TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: e.fileName)), child: const Text('复制')),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('关闭')),
+        ],
+      ));
+    } else {
+      await const ReceiveHistoryPage()._openFile(context, e, context.redux(receiveHistoryProvider));
+    }
+  }
+
+  Future<void> menu(Offset point, ReceiveHistoryEntry e) async {
+    final action = await showMenu<String>(context: context,
+      position: RelativeRect.fromSize(point & Size.zero, MediaQuery.sizeOf(context)),
+      items: [
+        const PopupMenuItem(value:'open', child: Text('打开')),
+        const PopupMenuItem(value:'copy', child: Text('复制    Ctrl+C')),
+        if (!e.isMessage && e.path != null) const PopupMenuItem(value:'folder', child: Text('在文件夹中显示')),
+        const PopupMenuItem(value:'info', child: Text('详细信息')),
+        const PopupMenuItem(value:'remove', child: Text('从历史移除此条')),
+      ]);
+    if (!mounted) return;
+    switch (action) {
+      case 'open': await open(e);
+      case 'copy': await export(false);
+      case 'folder': await openFolder(folderPath: File(e.path!).parent.path, fileName: path.basename(e.path!));
+      case 'info': await showDialog<void>(context: context, builder: (_) => FileInfoDialog(entry: e));
+      case 'remove': await context.redux(receiveHistoryProvider).dispatchAsync(RemoveHistoryEntryAction(e.id));
+    }
+  }
+
+  KeyEventResult onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final k = event.logicalKey;
+    if (ctrl && k == LogicalKeyboardKey.keyA) {
+      setState(() => selected.addAll(entries.map((e) => e.id)));
+    } else if (ctrl && k == LogicalKeyboardKey.keyC) {
+      export(false);
+    } else if (k == LogicalKeyboardKey.escape) {
+      setState(() { reset(); selected.clear(); });
+    } else if (k == LogicalKeyboardKey.enter && picked.length == 1) {
+      open(picked.first);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+  Widget tile(BuildContext context, int i) {
+    final e = entries[i];
+    final colors = Theme.of(context).colorScheme;
+    final active = selected.contains(e.id);
+    final fallback = Icon(e.isMessage ? Icons.chat_bubble_outline : e.fileType.icon,
+        size: grid ? 34 : 24, color: colors.primary);
+    final preview = !e.isMessage && e.fileType == FileType.image && e.path != null
+        ? Image.file(File(e.path!), cacheWidth: grid ? 320 : 96, fit: BoxFit.contain,
+            errorBuilder: (_,__,___) => fallback)
+        : fallback;
+    final title = Text(e.fileName, overflow: TextOverflow.ellipsis, maxLines: grid ? 2 : 1,
+        textAlign: grid ? TextAlign.center : TextAlign.left);
+    final detail = [e.senderAlias, e.timestampString(context), if (!e.isMessage) e.fileSize.asReadableFileSize].join(' · ');
+    return Padding(padding: const EdgeInsets.all(4), child: Tooltip(
+      message: detail, waitDuration: const Duration(milliseconds: 700),
+      child: DecoratedBox(decoration: BoxDecoration(
+        color: active ? colors.primary.withValues(alpha: .20) : colors.surfaceContainerLow,
+        border: Border.all(color: active ? colors.primary : Colors.transparent),
+        borderRadius: BorderRadius.circular(9)),
+        child: Padding(padding: const EdgeInsets.all(6),
+          child: grid ? Column(children: [
+            Expanded(child: SizedBox.expand(child: preview)),
+            const SizedBox(height: 4), title,
+          ]) : Row(children: [
+            SizedBox(width: 46, height: 46, child: preview),
+            const SizedBox(width: 8),
+            Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                title, Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall),
+              ])),
+          ])),
+      )));
+  }
+
+  Widget browser(BuildContext context, BoxConstraints box) {
+    columns = grid ? math.max(1, (box.maxWidth / size).floor()) : 1;
+    cellWidth = box.maxWidth / columns;
+    cellHeight = grid ? size + 24 : 72;
+    final color = Theme.of(context).colorScheme.primary;
+    return Listener(behavior: HitTestBehavior.opaque,
+      onPointerDown: down, onPointerMove: move, onPointerUp: up,
+      onPointerCancel: (_) => setState(reset),
+      child: Stack(fit: StackFit.expand, children: [
+        GridView.builder(controller: scroll, primary: false,
+          padding: EdgeInsets.zero, itemCount: entries.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns, mainAxisExtent: cellHeight),
+          itemBuilder: tile),
+        if (marquee != null) Positioned.fromRect(rect: marquee!,
+          child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
+            color: color.withValues(alpha: .14), border: Border.all(color: color))))),
+      ]));
+  }
+
+  Future<void> clear() async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => const HistoryClearDialog());
+    if (mounted && ok == true) {
+      await context.redux(receiveHistoryProvider).dispatchAsync(RemoveAllHistoryEntriesAction());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    entries = context.watch(receiveHistoryProvider);
+    final ids = entries.map((e) => e.id).toSet();
+    selected.removeWhere((id) => !ids.contains(id));
+    return Focus(focusNode: focus, onKeyEvent: onKey, child: Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4), child: Column(children: [
+        Row(children: [
+          Expanded(child: Text(selected.isNotEmpty ? '已选 ' + selected.length.toString() :
+              widget.compact ? '最近接收' : entries.length.toString() + ' 条记录',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
+          if (!widget.compact) ...[
+            IconButton(tooltip: '打开接收文件夹', icon: const Icon(Icons.folder_open),
+              onPressed: () async {
+                final dest = context.read(settingsProvider).destination ?? await getDefaultDestinationDirectory();
+                await openFolder(folderPath: dest);
+              }),
+            IconButton(tooltip: '清空历史', icon: const Icon(Icons.delete_outline), onPressed: entries.isEmpty ? null : clear),
+          ],
+          IconButton(tooltip: grid ? '列表' : '缩略图', icon: Icon(grid ? Icons.view_list_outlined : Icons.grid_view),
+            onPressed: () async {
+              setState(() { grid = !grid; reset(); });
+              (await SharedPreferences.getInstance()).setBool(keyName, grid);
+            }),
+          if (widget.compact) IconButton(tooltip: '全部历史', icon: const Icon(Icons.open_in_full, size: 19),
+            onPressed: () => context.push(() => const ReceiveHistoryPage())),
+          IconButton(tooltip: '操作提示', icon: const Icon(Icons.help_outline, size: 19),
+            onPressed: () => setState(() => guide = !guide)),
+        ]),
+        if (guide) Row(children: [
+          Expanded(child: Text(selected.isEmpty ? '单击选择，双击打开。从空白处拖动可框选。' :
+            '拖到聊天框，或按 Ctrl+C 复制。Ctrl 加选，Shift 连选。', style: Theme.of(context).textTheme.bodySmall)),
+          IconButton(tooltip:'退出引导', onPressed: () async {
+            setState(() => guide = false);
+            (await SharedPreferences.getInstance()).setBool('history_learned', true);
+          }, icon: const Icon(Icons.close, size: 16)),
+        ]),
+        Expanded(child: entries.isEmpty ? Center(child: Text(t.receiveHistoryPage.empty)) :
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: LayoutBuilder(builder: browser))),
+        if (grid && entries.isNotEmpty) SizedBox(height: 32, child: Row(children: [
+          const Icon(Icons.photo_size_select_small, size: 17),
+          Expanded(child: Slider(min: 92, max: 220, value: size,
+            onChanged: (v) => setState(() => size = v),
+            onChangeEnd: (v) async => (await SharedPreferences.getInstance()).setDouble('history_zoom', v))),
+          const Icon(Icons.photo_outlined, size: 20),
+        ])),
+      ])));
+  }
+}

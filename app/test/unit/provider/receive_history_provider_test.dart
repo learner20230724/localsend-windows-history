@@ -72,15 +72,15 @@ void main() {
     verifyNever(persistenceService.setReceiveHistory(any));
   });
 
-  test('Should remove the 30th entry when adding another', () async {
+  test('Should remove the oldest entry at capacity when adding another', () async {
     final service = ReduxNotifier.test(
       redux: ReceiveHistoryService(persistenceService),
-      initialState: List.generate(30, (index) => _createEntry(index.toString())),
+      initialState: List.generate(historyLimit, (index) => _createEntry(index.toString())),
     );
 
-    expect(service.state.length, 30);
+    expect(service.state.length, historyLimit);
     expect(service.state.first, _createEntry('0'));
-    expect(service.state.last, _createEntry('29'));
+    expect(service.state.last, _createEntry((historyLimit - 1).toString()));
 
     final entry = _createEntry('AAA');
 
@@ -98,11 +98,11 @@ void main() {
       ),
     );
 
-    expect(service.state.length, 30);
+    expect(service.state.length, historyLimit);
     expect(service.state.first, entry);
     expect(service.state.first, _createEntry('AAA'));
     expect(service.state[1], _createEntry('0'));
-    expect(service.state.last, _createEntry('28'));
+    expect(service.state.last, _createEntry((historyLimit - 2).toString()));
   });
 
   test('Should remove an entry', () async {

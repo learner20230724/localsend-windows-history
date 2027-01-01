@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:localsend_app/pages/receive_history_page.dart';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
@@ -76,6 +77,7 @@ class _HomePageState extends State<HomePage> with Refena {
 
     return DropTarget(
       onDragEntered: (_) {
+        if (WindowsHistory.exporting) return;
         setState(() {
           _dragAndDropIndicator = true;
         });
@@ -86,6 +88,7 @@ class _HomePageState extends State<HomePage> with Refena {
         });
       },
       onDragDone: (event) async {
+        if (WindowsHistory.exporting) return;
         // the drop may contain a mix of files and directories
         final droppedDirectories = event.files.where((file) => Directory(file.path).existsSync()).toList();
         final droppedFiles = event.files.where((file) => !Directory(file.path).existsSync()).toList();

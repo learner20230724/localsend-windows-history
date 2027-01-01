@@ -1,4 +1,10 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:localsend_app/util/file_type_ext.dart';
+import 'package:localsend_isolates/model/file_type.dart';
 
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
@@ -22,6 +28,8 @@ import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:path/path.dart' as path;
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
+
+part 'windows_history.dart';
 
 enum _EntryOption {
   open,
@@ -63,6 +71,10 @@ class ReceiveHistoryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Platform.isWindows) {
+      return Scaffold(appBar: AppBar(title: Text(t.receiveHistoryPage.title)),
+        body: const WindowsHistory(compact: false));
+    }
     final entries = context.watch(receiveHistoryProvider);
 
     return Scaffold(

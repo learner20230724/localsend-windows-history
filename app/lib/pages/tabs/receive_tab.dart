@@ -61,7 +61,7 @@ class _ReceiveTabState extends State<ReceiveTab> {
     final serverState = context.watch(serverProvider);
     final localIps = context.watch(localIpProvider.select((s) => s.localIps));
 
-    return Stack(
+    final panel = Stack(
       children: [
         Center(
           child: ConstrainedBox(
@@ -136,6 +136,22 @@ class _ReceiveTabState extends State<ReceiveTab> {
         ),
       ],
     );
+    if (Theme.of(context).platform != TargetPlatform.windows) return panel;
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 570) {
+        return Column(children: [
+          Expanded(flex: 5, child: panel),
+          const Divider(height: 1),
+          const Expanded(flex: 4, child: WindowsHistory(compact: true)),
+        ]);
+      }
+      return Row(children: [
+        Expanded(child: panel),
+        const VerticalDivider(width: 1),
+        SizedBox(width: (box.maxWidth * .47).clamp(280.0, 620.0).toDouble(),
+          child: const WindowsHistory(compact: true)),
+      ]);
+    });
   }
 }
 

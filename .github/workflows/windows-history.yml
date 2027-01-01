@@ -6,7 +6,7 @@ permissions:
   contents: read
 concurrency:
   group: windows-history
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   FLUTTER_VERSION: "3.41.9"
 jobs:
@@ -39,6 +39,9 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Test history
+        working-directory: app
+        run: flutter test test/unit/provider/receive_history_provider_test.dart
       - name: Compile for Windows
         working-directory: app
         run: flutter build windows

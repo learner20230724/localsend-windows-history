@@ -3,7 +3,7 @@
 #include <wrl/client.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
-#include <filesystem>
+#include <flutter/flutter_engine.h>
 #include <string>
 #include <vector>
 
@@ -15,7 +15,11 @@ static HRESULT ExportHistory(HWND window, const flutter::EncodableList& paths,
   if (paths.empty()) return E_INVALIDARG;
   std::vector<PCIDLIST_ABSOLUTE> ids;
   for (const auto& path : paths) {
-    auto file = std::filesystem::u8path(std::get<std::string>(path));
+    const auto& utf8 = std::get<std::string>(path);
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, nullptr, 0);
+    if (!count) break;
+    std::wstring file(count, L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, file.data(), count);
     PIDLIST_ABSOLUTE id = ILCreateFromPathW(file.c_str());
     if (!id) break;
     ids.push_back(id);
