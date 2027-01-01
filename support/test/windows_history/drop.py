@@ -78,31 +78,38 @@ click(x2,y2)
 win32api.keybd_event(0x11,0,2,0)
 time.sleep(.3)
 snap(h,'selected')
+x3,y3=locate((80,95,181))
 old=win32gui.GetCursorPos()
-x,y=win32gui.ClientToScreen(child,(x,y))
-p=subprocess.Popen([str(root/'receiver.exe')])
-time.sleep(.7)
-target=win32gui.FindWindow(None,'Local drop test')
-assert target and win32process.GetWindowThreadProcessId(target)[1]==p.pid
-l,t,r,b=win32gui.GetWindowRect(target)
-tx,ty=(l+r)//2,(t+b)//2
-assert win32gui.WindowFromPoint((x,y)) in [child,h]
-assert win32gui.WindowFromPoint((tx,ty))==target
-def move(a,b):
- win32api.SetCursorPos((a,b));time.sleep(.075)
-move(x,y)
-win32api.mouse_event(2,0,0,0,0)
-try:
- time.sleep(.15);move(x+10,y)
- time.sleep(.35)
- for j in range(1,13):
-  move(x+int((tx-x)*j/12),y+int((ty-y)*j/12))
- time.sleep(.3)
- print('over target',win32gui.WindowFromPoint((tx,ty))==target,win32gui.GetCursorPos())
-finally:
- win32api.mouse_event(4,0,0,0,0);time.sleep(.25)
- win32api.SetCursorPos(old)
-p.wait()
+def drop(x,y,mode):
+ x,y=win32gui.ClientToScreen(child,(x,y))
+ p=subprocess.Popen([str(root/'receiver.exe'),mode])
+ time.sleep(.7)
+ target=win32gui.FindWindow(None,'Local drop test')
+ assert target and win32process.GetWindowThreadProcessId(target)[1]==p.pid
+ l,t,r,b=win32gui.GetWindowRect(target)
+ tx,ty=(l+r)//2,(t+b)//2
+ assert win32gui.WindowFromPoint((x,y)) in [child,h]
+ assert win32process.GetWindowThreadProcessId(win32gui.WindowFromPoint((tx,ty)))[1]==p.pid
+ def move(a,b):
+  win32api.SetCursorPos((a,b));time.sleep(.075)
+ move(x,y)
+ win32api.mouse_event(2,0,0,0,0)
+ try:
+  time.sleep(.15);move(x+10,y)
+  time.sleep(.35)
+  for j in range(1,13):
+   move(x+int((tx-x)*j/12),y+int((ty-y)*j/12))
+  time.sleep(.3)
+  print('over target',win32gui.WindowFromPoint((tx,ty))==target,win32gui.GetCursorPos())
+ finally:
+  win32api.mouse_event(4,0,0,0,0);time.sleep(.25)
+  win32api.SetCursorPos(old)
+ p.wait()
+drop(x,y,'files')
 print((root/'drop-result.txt').read_text() if (root/'drop-result.txt').exists() else 'no drop')
 
 assert sorted((root/'drop-result.txt').read_text().splitlines())==['sample-01.png','sample-02.png']
+time.sleep(.8)
+drop(x, y + 2*(y3-y), 'text')
+assert (root/'text-result.txt').read_text(encoding='utf-8-sig')=='周六上午九点，湖边集合。'
+print('Unicode drop into RichTextBox passed')

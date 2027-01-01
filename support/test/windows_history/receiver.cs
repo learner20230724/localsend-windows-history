@@ -21,6 +21,15 @@ class Receiver: Form {
         BeginInvoke(new Action(Close));
       }
     };
+    if (Environment.GetCommandLineArgs().Contains("text")) {
+      var editor=new RichTextBox { Dock=DockStyle.Fill, EnableAutoDragDrop=true };
+      editor.TextChanged+=(s,e)=>{
+        if (editor.Text.Length==0) return;
+        File.WriteAllText("text-result.txt",editor.Text);
+        BeginInvoke(new Action(Close));
+      };
+      Controls.Add(editor);
+    }
     var t=new Timer{Interval=12000};
     t.Tick+=(s,e)=>Close();t.Start();
   }
