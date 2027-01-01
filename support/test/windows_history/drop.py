@@ -78,6 +78,31 @@ click(x2,y2)
 win32api.keybd_event(0x11,0,2,0)
 time.sleep(.3)
 snap(h,'selected')
+def sweep(sx,sy,ex,ey,name):
+ win32api.SetCursorPos(win32gui.ClientToScreen(child,(sx,sy)))
+ time.sleep(.12)
+ win32api.mouse_event(2,0,0,0,0)
+ try:
+  for j in range(1,9):
+   win32api.SetCursorPos(win32gui.ClientToScreen(child,(sx+(ex-sx)*j//8,sy+(ey-sy)*j//8)))
+   time.sleep(.06)
+  snap(h,name)
+ finally:
+  win32api.mouse_event(4,0,0,0,0)
+ time.sleep(.25)
+# Find the first image's actual left pixel. The gutter extends 19 pixels to the divider.
+edge=min(px for px in range(im.width) if im.getpixel((px,y))==(19,109,104))
+sweep(edge-15, y, edge+70, y+35,'gutter')
+snap(h,'one')
+sweep(edge+99, 25, x2, y+30,'header')
+snap(h,'two')
+def border(frame, left):
+ return [frame.getpixel((left+i,y+12)) for i in range(-5,0)]
+one=Image.open('one.png')
+two=Image.open('two.png')
+second=min(px for px in range(im.width) if im.getpixel((px,y2))==(179,71,52))
+assert border(one,edge)!=border(im,edge) and border(one,second)==border(im,second)
+assert border(two,edge)!=border(im,edge) and border(two,second)!=border(im,second)
 x3,y3=locate((80,95,181))
 old=win32gui.GetCursorPos()
 def drop(x,y,mode):

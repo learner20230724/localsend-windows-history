@@ -35,6 +35,10 @@ jobs:
           path: |
             history.png
             selected.png
+            gutter.png
+            header.png
+            one.png
+            two.png
             files.png
             text.png
             formats.txt
