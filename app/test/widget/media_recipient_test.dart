@@ -124,7 +124,10 @@ void main() {
             nearbyDevicesProvider.overrideWithNotifier((ref) => _Nearby(ref.notifier(favoritesProvider))),
             sendProvider.overrideWithNotifier((_) => sender),
           ],
-          child: const MaterialApp(home: Scaffold(body: SendTab())),
+          child: MaterialApp(
+            theme: ThemeData(inputDecorationTheme: const InputDecorationTheme(fillColor: Colors.grey)),
+            home: const Scaffold(body: SendTab()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
