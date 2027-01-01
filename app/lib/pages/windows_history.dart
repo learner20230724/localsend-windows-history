@@ -19,6 +19,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
   final actionsKey = GlobalKey();
   final zoomKey = GlobalKey();
   Rect viewport = Rect.zero;
+  double anchorY = 0;
   int? activePointer;
   final focus = FocusNode();
   final scroll = ScrollController();
@@ -77,6 +78,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
       cellWidth, cellHeight).deflate(4);
 
   void down(PointerDownEvent e) {
+    if (e.buttons != 1 && e.buttons != 2) return;
     if (WindowsHistory.exporting || !scroll.hasClients || activePointer != null) return;
     // Measure the real viewport so padding, header height and DPI are never guessed.
     Rect region(GlobalKey key) {
@@ -96,8 +98,10 @@ class _WindowsHistoryState extends State<WindowsHistory> {
     final i = (p.dy / cellHeight).floor() * columns + (p.dx / cellWidth).floor();
     final hit = viewport.contains(e.localPosition) && i >= 0 && i < entries.length && bounds(i).contains(p);
     final right = e.buttons == 2;
-    if (!right && e.buttons != 1) return;
-    if (!right) start = p;
+    if (!right) {
+      start = p;
+      anchorY = p.dy.clamp(scroll.offset, scroll.offset + viewport.height).toDouble();
+    }
     if (!hit) {
       lastClick = null;
       initial = ctrl || shift ? {...selected} : {};
@@ -152,12 +156,15 @@ class _WindowsHistoryState extends State<WindowsHistory> {
 
   void updateBox() {
     final rect = Rect.fromPoints(start!, pointer! + Offset(0, scroll.offset));
-    final visible = rect.intersect(Rect.fromLTWH(0, scroll.offset, viewport.width, viewport.height));
+    // The header is a valid starting point, but must never select hidden rows.
+    // Keep rows already swept across as the viewport auto-scrolls.
+    final swept = Rect.fromPoints(Offset(start!.dx, anchorY),
+      Offset(pointer!.dx, scroll.offset + pointer!.dy.clamp(0.0, viewport.height)));
     setState(() {
       marquee = rect.shift(viewport.topLeft - Offset(0, scroll.offset));
       selected..clear()..addAll(initial);
       for (int i = 0; i < entries.length; i++) {
-        if (!visible.isEmpty && visible.overlaps(bounds(i))) selected.add(entries[i].id);
+        if (!swept.isEmpty && swept.overlaps(bounds(i))) selected.add(entries[i].id);
       }
     });
   }
