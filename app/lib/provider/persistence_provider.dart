@@ -23,6 +23,7 @@ import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/stored_security_context.dart';
 import 'package:logging/logging.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -106,7 +107,10 @@ class PersistenceService {
   final SharedPreferences _prefs;
   final bool isFirstAppStart;
 
-  PersistenceService._(this._prefs, this.isFirstAppStart);
+  /// Short-lived, per-profile history journal. Android preferences are not file-backed here.
+  final File? pendingHistoryFile;
+
+  PersistenceService._(this._prefs, this.isFirstAppStart, this.pendingHistoryFile);
 
   static Future<PersistenceService> initialize({
     required bool supportsDynamicColors,
@@ -206,7 +210,15 @@ class PersistenceService {
       await prefs.remove(launchMinimizedLegacyKey);
     }
 
-    return PersistenceService._(prefs, isFirstAppStart);
+    final store = SharedPreferencesStorePlatform.instance;
+    File? pendingHistoryFile;
+    if (Platform.isWindows && store is SharedPreferencesFile) {
+      pendingHistoryFile = File(store.getPath() + '.history-pending');
+    } else if (Platform.isAndroid) {
+      final support = await getApplicationSupportDirectory();
+      pendingHistoryFile = File(support.path + '/receive.history-pending');
+    }
+    return PersistenceService._(prefs, isFirstAppStart, pendingHistoryFile);
   }
 
   static Future<void> _initColorSetting(SharedPreferences prefs, bool supportsDynamicColors) async {
@@ -262,7 +274,9 @@ class PersistenceService {
 
   Future<void> setReceiveHistory(List<ReceiveHistoryEntry> entries) async {
     final historyRaw = entries.map((entry) => jsonEncode(entry.toJson())).toList();
-    await _prefs.setStringList(_receiveHistory, historyRaw);
+    if (!await _prefs.setStringList(_receiveHistory, historyRaw)) {
+      throw StateError('Unable to save receive history');
+    }
   }
 
   List<FavoriteDevice> getFavorites() {

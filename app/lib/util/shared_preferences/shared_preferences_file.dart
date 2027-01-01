@@ -69,6 +69,16 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
       _file.createSync(recursive: true);
     }
 
-    _file.writeAsStringSync((beautify ? _beautyEncoder : _encoder).convert(data));
+    final contents = (beautify ? _beautyEncoder : _encoder).convert(data);
+    if (!Platform.isWindows) {
+      _file.writeAsStringSync(contents);
+      return;
+    }
+
+    // The journal contains only new entries. Never truncate the baseline
+    // settings/history while a new checkpoint is still being written.
+    final staging = File(_file.path + '.writing');
+    staging.writeAsStringSync(contents);
+    staging.renameSync(_file.path);
   }
 }

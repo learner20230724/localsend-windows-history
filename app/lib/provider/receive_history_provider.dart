@@ -1,8 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_isolates/model/file_type.dart';
+import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 final historyLimit = Platform.isWindows ? 2000 : 30;
@@ -10,16 +13,111 @@ final historyLimit = Platform.isWindows ? 2000 : 30;
 /// This provider stores the history of received files.
 /// It automatically saves the history to the device's storage.
 final receiveHistoryProvider = ReduxProvider<ReceiveHistoryService, List<ReceiveHistoryEntry>>((ref) {
-  return ReceiveHistoryService(ref.read(persistenceProvider));
+  final persistence = ref.read(persistenceProvider);
+  return ReceiveHistoryService(persistence, journal: persistence.pendingHistoryFile);
 });
 
 class ReceiveHistoryService extends ReduxNotifier<List<ReceiveHistoryEntry>> {
   final PersistenceService _persistence;
 
-  ReceiveHistoryService(this._persistence);
+  final File? _journal;
+  Timer? _timer;
+  Future<void> _tail = Future.value();
+  List<ReceiveHistoryEntry>? _latest;
+
+  ReceiveHistoryService(this._persistence, {File? journal}) : _journal = journal;
 
   @override
-  List<ReceiveHistoryEntry> init() => _persistence.getReceiveHistory();
+  List<ReceiveHistoryEntry> init() {
+    var entries = _persistence.getReceiveHistory();
+    final file = _journal;
+    if (file == null || !file.existsSync()) return entries;
+
+    // Each addition is a JSON object, a deletion is its ID, and null clears the list.
+    // Replaying after the snapshot succeeded but before unlink must not duplicate entries.
+    final lines = const LineSplitter().convert(utf8.decode(file.readAsBytesSync(), allowMalformed: true));
+    for (final line in lines) {
+      if (line.isEmpty) continue;
+      dynamic record;
+      try {
+        record = jsonDecode(line);
+      } on FormatException {
+        // A process terminated during an append can leave a partial final record.
+        continue;
+      }
+      if (record is Map<String, dynamic>) {
+        final entry = ReceiveHistoryEntry.fromJson(record);
+        if (!entries.contains(entry)) entries = _prepend(entries, entry);
+      } else if (record is String) {
+        entries = _remove(entries, record);
+      } else if (record == null) {
+        entries = [];
+      }
+    }
+    _latest = entries;
+    _schedule();
+    return entries;
+  }
+
+  // Refena may start the next async reducer before it has published the last
+  // result. Queue the entire read/modify/write and keep its committed head.
+  Future<T> _ordered<T>(Future<T> Function() work) {
+    final next = _tail.then((_) => work());
+    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  List<ReceiveHistoryEntry> _prepend(List<ReceiveHistoryEntry> items, ReceiveHistoryEntry entry) =>
+      [entry, ...items.take(historyLimit - 1)];
+
+  List<ReceiveHistoryEntry> _remove(List<ReceiveHistoryEntry> items, String id) {
+    final i = items.indexWhere((e) => e.id == id);
+    return i < 0 ? items : ([...items]..removeAt(i));
+  }
+
+  Future<List<ReceiveHistoryEntry>> _change({ReceiveHistoryEntry? add, String? remove}) => _ordered(() async {
+    final current = _latest ?? state;
+    if (add != null && !_persistence.isSaveToHistory()) return current;
+    final updated = add != null ? _prepend(current, add) : remove != null ? _remove(current, remove) : <ReceiveHistoryEntry>[];
+    if (identical(current, updated)) return current;
+
+    final file = _journal;
+    if (file == null) {
+      await _persistence.setReceiveHistory(updated);
+    } else {
+      // Commit the small change before returning; a process exit never needs
+      // to wait for a debounce timer. File.close hands the bytes to the OS.
+      file.writeAsStringSync('\n' + jsonEncode(add?.toJson() ?? remove), mode: FileMode.append);
+      _latest = updated;
+      if (add == null) {
+        await _flush();
+      } else {
+        _schedule();
+      }
+    }
+    return _latest = updated;
+  });
+
+  void _schedule() {
+    // A fixed window also bounds delays during continuous transfers.
+    _timer ??= Timer(const Duration(milliseconds: 250), () {
+      _timer = null;
+      unawaited(flush().catchError((Object error, StackTrace stack) {
+        Logger('ReceiveHistoryService').warning('History checkpoint deferred', error, stack);
+      }));
+    });
+  }
+
+  Future<void> flush() => _ordered(_flush);
+
+  Future<void> _flush() async {
+    _timer?.cancel();
+    _timer = null;
+    final file = _journal;
+    if (file == null || _latest == null || !file.existsSync()) return;
+    await _persistence.setReceiveHistory(_latest!);
+    file.deleteSync();
+  }
 }
 
 /// Adds a history entry.
@@ -47,28 +145,19 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
   });
 
   @override
-  Future<List<ReceiveHistoryEntry>> reduce() async {
-    if (!notifier._persistence.isSaveToHistory()) {
-      return state;
-    }
-
-    final updated = [
-      ReceiveHistoryEntry(
-        id: entryId,
-        fileName: fileName,
-        fileType: fileType,
-        path: path,
-        savedToGallery: savedToGallery,
-        isMessage: isMessage,
-        fileSize: fileSize,
-        senderAlias: senderAlias,
-        timestamp: timestamp,
-      ),
-      ...state,
-    ].take(historyLimit).toList();
-    await notifier._persistence.setReceiveHistory(updated);
-    return updated;
-  }
+  Future<List<ReceiveHistoryEntry>> reduce() => notifier._change(
+    add: ReceiveHistoryEntry(
+      id: entryId,
+      fileName: fileName,
+      fileType: fileType,
+      path: path,
+      savedToGallery: savedToGallery,
+      isMessage: isMessage,
+      fileSize: fileSize,
+      senderAlias: senderAlias,
+      timestamp: timestamp,
+    ),
+  );
 }
 
 /// Removes a history entry.
@@ -78,22 +167,11 @@ class RemoveHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, L
   RemoveHistoryEntryAction(this.entryId);
 
   @override
-  Future<List<ReceiveHistoryEntry>> reduce() async {
-    final index = state.indexWhere((e) => e.id == entryId);
-    if (index == -1) {
-      return state;
-    }
-    final updated = [...state]..removeAt(index);
-    await notifier._persistence.setReceiveHistory(updated);
-    return updated;
-  }
+  Future<List<ReceiveHistoryEntry>> reduce() => notifier._change(remove: entryId);
 }
 
 /// Removes all history entries.
 class RemoveAllHistoryEntriesAction extends AsyncReduxAction<ReceiveHistoryService, List<ReceiveHistoryEntry>> {
   @override
-  Future<List<ReceiveHistoryEntry>> reduce() async {
-    await notifier._persistence.setReceiveHistory([]);
-    return [];
-  }
+  Future<List<ReceiveHistoryEntry>> reduce() => notifier._change();
 }
