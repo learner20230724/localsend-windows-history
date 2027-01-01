@@ -52,7 +52,12 @@ void main() {
     await tester.pumpWidget(
       RefenaScope(
         overrides: [tvProvider.overrideWithValue(false), persistenceProvider.overrideWithValue(store)],
-        child: SDTFScope(child: const MaterialApp(home: ReceiveHistoryPage())),
+        child: SDTFScope(
+          child: MaterialApp(
+            theme: ThemeData(inputDecorationTheme: const InputDecorationTheme(fillColor: Colors.grey)),
+            home: const ReceiveHistoryPage(),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
