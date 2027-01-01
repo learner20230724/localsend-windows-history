@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:system_date_time_format/system_date_time_format.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
@@ -15,6 +16,8 @@ void main() {
   for (final compact in [true, false]) {
     testWidgets('Windows selection and file export, compact=$compact', (tester) async {
       SharedPreferences.setMockInitialValues({'history_learned': true});
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('system_date_time_format'),
+        (call) async => call.method == 'getDateFormat' ? 'dd/MM/y' : 'HH:mm');
       final store = MockPersistenceService();
       when(store.getReceiveHistory()).thenReturn(List.generate(7, (i) => ReceiveHistoryEntry(
         id: i.toString(), fileName: i == 6 ? 'hello' : 'file$i', fileType: FileType.text,
@@ -27,7 +30,7 @@ void main() {
         return null;
       });
       await tester.pumpWidget(RefenaScope(overrides: [persistenceProvider.overrideWithValue(store)],
-        child: MaterialApp(home: Scaffold(body: WindowsHistory(compact: compact)))));
+        child: SDTFScope(child: MaterialApp(home: Scaffold(body: WindowsHistory(compact: compact))))));
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox), findsNothing);
       await tester.tap(find.text('file0'));

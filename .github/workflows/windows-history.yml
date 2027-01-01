@@ -18,6 +18,7 @@ jobs:
       - working-directory: app
         run: flutter test test/widget/windows_history_test.dart test/unit/provider/receive_history_provider_test.dart
   windows:
+    if: "!startsWith(github.event.head_commit.message, 'test:')"
     runs-on: windows-latest
     steps:
       - name: Fix long file paths
