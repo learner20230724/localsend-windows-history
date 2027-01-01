@@ -53,6 +53,37 @@ enum _EntryOption {
 const _optionsAll = _EntryOption.values;
 final _optionsWithoutOpen = [_EntryOption.info, _EntryOption.delete];
 
+// Use the actual result of this transfer. The user may have changed the
+// destination since then, or a gallery import may have fallen back to disk.
+String? _androidLocation(ReceiveHistoryEntry entry) {
+  if (entry.isMessage) return null;
+  if (entry.savedToGallery) return t.progressPage.savedToGallery;
+  final saved = entry.path;
+  if (saved == null || saved.isEmpty) return null;
+
+  String file = saved;
+  if (saved.startsWith('content://')) {
+    final uri = Uri.tryParse(saved);
+    // Only Android's external storage provider uses volume:relative/path.
+    // Other providers' document IDs are opaque, not file paths.
+    if (uri == null || uri.host != 'com.android.externalstorage.documents') return null;
+    final parts = uri.pathSegments;
+    if (parts.length < 2 || parts[parts.length - 2] != 'document') return null;
+    final id = parts.last;
+    final colon = id.indexOf(':');
+    if (colon < 1) return null;
+    final volume = id.substring(0, colon);
+    final relative = id.substring(colon + 1);
+    file = volume == 'primary' ? relative : '$volume/$relative';
+  } else {
+    file = file.replaceFirst(RegExp(r'^/storage/emulated/\d+/'), '');
+  }
+  final folder = path.posix.dirname(file);
+  if (folder == '.' || folder == '/') return null;
+  if (folder == 'Download') return 'Download ${t.settingsTab.receive.downloads}';
+  return folder;
+}
+
 class ReceiveHistoryPage extends StatelessWidget {
   const ReceiveHistoryPage({super.key});
 
@@ -78,6 +109,7 @@ class ReceiveHistoryPage extends StatelessWidget {
         body: const WindowsHistory(compact: false));
     }
     final entries = context.watch(receiveHistoryProvider);
+    final showLocation = checkPlatform([TargetPlatform.android]);
 
     return Scaffold(
       appBar: AppBar(
@@ -138,6 +170,7 @@ class ReceiveHistoryPage extends StatelessWidget {
             )
           else
             ...entries.map((entry) {
+              final location = showLocation ? _androidLocation(entry) : null;
               // The same corners as the thumbnail, which the focus highlight and ring hug.
               const borderRadius = BorderRadius.all(Radius.circular(10));
               return Padding(
@@ -213,6 +246,15 @@ class ReceiveHistoryPage extends StatelessWidget {
                                 softWrap: false,
                                 style: const TextStyle(color: Colors.grey),
                               ),
+                              if (location != null)
+                                Text(
+                                  location,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
                             ],
                           ),
                         ),
