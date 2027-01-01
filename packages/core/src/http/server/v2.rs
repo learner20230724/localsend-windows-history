@@ -26,6 +26,10 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[path = "stripes.rs"]
+mod stripes;
+pub(crate) use stripes::StripeAssembly;
+
 /// Events emitted by the v2 HTTP server that must be handled by the application.
 #[derive(Debug)]
 pub enum ServerEventV2 {
@@ -255,6 +259,11 @@ pub(crate) async fn prepare_upload(
     )
     .await?;
 
+    let offer = req
+        .headers()
+        .get("X-LocalSend-Fast")
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_owned);
     let mut payload = req
         .into_body()
         .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
@@ -285,7 +294,11 @@ pub(crate) async fn prepare_upload(
         ));
     }
 
-    let session_id = Uuid::new_v4().to_string();
+    let (session_id, cap) = crate::http::fast::negotiate(
+        offer.as_deref(),
+        payload.files.len(),
+        payload.files.values().next().map_or(0, |file| file.size),
+    );
     let cancelled = CancellationToken::new();
 
     // Claim the single session slot.
@@ -352,6 +365,7 @@ pub(crate) async fn prepare_upload(
         .filter(|(id, _)| accepted_ids.contains(id))
         .map(|(id, dto)| {
             let file = SessionFileV2 {
+                stripes: None,
                 dto,
                 token: Uuid::new_v4().to_string(),
                 status: FileStatusV2::Pending,
@@ -376,7 +390,15 @@ pub(crate) async fn prepare_upload(
 
     {
         let mut slot = v2.session.lock().await;
+        let allowed = if crate::http::fast::lanes(&session_id) > 1 {
+            cap
+        } else {
+            cap.min(files.len())
+        };
         *slot = Some(SessionStateV2::Active(UploadSessionV2 {
+            _burst: state
+                .connection_limiter
+                .allow_session(client_info.ip.ip, allowed),
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
             files,
@@ -416,7 +438,7 @@ pub(crate) async fn upload(
     };
 
     // Validate the request and mark the file as in progress.
-    let file_dto = {
+    let (file_dto, data, completion) = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
             return Err(invalid_token_error());
@@ -427,12 +449,22 @@ pub(crate) async fn upload(
         let Some(file) = session.files.get_mut(file_id) else {
             return Err(invalid_token_error());
         };
-        if file.token != *token || file.status != FileStatusV2::Pending {
+        if file.token != *token {
             return Err(invalid_token_error());
         }
+        let (data, completion) = match stripes::admit(file, session_id, req)? {
+            stripes::Admission::Leader { data, completion } => (data, completion),
+            stripes::Admission::Joined(mut outcome) => {
+                drop(slot);
+                // A disconnected leader drops its sender without a result.
+                let _ = outcome.changed().await;
+                let result = (*outcome.borrow()).unwrap_or(SaveResult::Failed);
+                return upload_response(result);
+            }
+        };
         file.status = FileStatusV2::InProgress;
         file.attempts = file.attempts.saturating_add(1);
-        file.dto.clone()
+        (file.dto.clone(), data, completion)
     };
 
     // Marks the file as failed if this request is aborted mid-transfer.
@@ -468,8 +500,8 @@ pub(crate) async fn upload(
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     };
 
-    let result = common::save::save_req_to_target(
-        req,
+    let result = common::save::save_stream_to_target(
+        data,
         target,
         file_size,
         expected_sha256.as_deref(),
@@ -478,7 +510,13 @@ pub(crate) async fn upload(
     .await;
 
     upload_guard.finish(result).await;
+    if let Some(completion) = completion {
+        let _ = completion.send(Some(result));
+    }
+    upload_response(result)
+}
 
+fn upload_response(result: SaveResult) -> Result<Response<BoxedBody>, AppError> {
     match result {
         SaveResult::Success => Ok(Response::new(empty_body())),
         SaveResult::Failed => Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR)),
@@ -698,6 +736,7 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
         }
         if let Some(file) = session.files.get_mut(file_id) {
             if file.status == FileStatusV2::InProgress {
+                file.stripes = None;
                 file.status = match result {
                     SaveResult::Success => FileStatusV2::Finished,
                     SaveResult::HashMismatch if file.attempts < MAX_UPLOAD_ATTEMPTS => {

@@ -28,6 +28,7 @@ pub(crate) struct PendingSessionV2 {
 }
 
 pub(crate) struct UploadSessionV2 {
+    pub(crate) _burst: Option<crate::http::server::connection_limit::SessionAllowance>,
     pub(crate) session_id: String,
 
     /// The IP address of the sender. Uploads are only accepted from this address.
@@ -47,6 +48,7 @@ impl UploadSessionV2 {
 }
 
 pub(crate) struct SessionFileV2 {
+    pub(crate) stripes: Option<crate::http::server::v2::StripeAssembly>,
     pub(crate) dto: FileDto,
 
     /// The file-specific token required for the upload request.

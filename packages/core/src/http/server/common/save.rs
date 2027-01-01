@@ -1,8 +1,6 @@
 use crate::crypto;
 use bytes::Bytes;
-use http_body_util::BodyExt;
-use hyper::body::Incoming;
-use hyper::Request;
+use futures_util::{stream::BoxStream, StreamExt};
 use std::future::Future;
 use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
@@ -102,9 +100,9 @@ pub(crate) enum SaveResult {
     HashMismatch,
 }
 
-/// Forwards the body of `req` to `target`.
-pub(crate) async fn save_req_to_target(
-    req: Request<Incoming>,
+/// Forwards the ordered upload stream to `target`.
+pub(crate) async fn save_stream_to_target(
+    mut body: BoxStream<'static, std::io::Result<Bytes>>,
     target: FileUploadTarget,
     file_size: u64,
     expected_sha256: Option<&str>,
@@ -163,14 +161,10 @@ pub(crate) async fn save_req_to_target(
 
     // Forward the request body to the target, hashing it on the way if requested.
     let mut hasher = expected_sha256.map(|_| Sha256::new());
-    let mut body = req.into_body();
     let mut stream_error = false;
-    while let Some(frame) = body.frame().await {
+    while let Some(frame) = body.next().await {
         match frame {
-            Ok(frame) => {
-                let Ok(data) = frame.into_data() else {
-                    continue; // ignore non-data frames (e.g. trailers)
-                };
+            Ok(data) => {
                 if data.is_empty() {
                     continue;
                 }

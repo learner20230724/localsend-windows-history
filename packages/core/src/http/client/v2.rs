@@ -177,6 +177,7 @@ impl LsHttpClientV2 {
             let res = self
                 .client
                 .post(&url)
+                .header("X-LocalSend-Fast", crate::http::fast::OFFER)
                 .header("Content-Type", "application/json")
                 .body(serde_json::to_string(&payload)?)
                 .send()
@@ -249,6 +250,25 @@ impl LsHttpClientV2 {
         body: reqwest::Body,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
+        self.upload_part(
+            protocol, ip, port, public_key, session_id, file_id, token, body, cancel, None,
+        )
+        .await
+    }
+
+    pub(super) async fn upload_part(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        body: reqwest::Body,
+        cancel: CancellationToken,
+        stripe: Option<usize>,
+    ) -> Result<(), ClientError> {
         let url = TargetUrl {
             version: ApiVersion::V2,
             protocol: protocol.as_str(),
@@ -265,7 +285,11 @@ impl LsHttpClientV2 {
 
         // Cancellation must also cover reading an error body.
         let response = async {
-            let res = self.client.post(&url).body(body).send().await?;
+            let mut request = self.client.post(&url).body(body);
+            if let Some(index) = stripe {
+                request = request.header("X-LocalSend-Stripe", index.to_string());
+            }
+            let res = request.send().await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;

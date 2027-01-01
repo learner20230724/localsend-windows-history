@@ -29,6 +29,7 @@ pub(crate) struct ConnectionLimiter {
 struct Counts {
     total: usize,
     per_ip: HashMap<IpAddr, usize>,
+    burst: Option<(IpAddr, usize)>,
 }
 
 impl ConnectionLimiter {
@@ -40,6 +41,25 @@ impl ConnectionLimiter {
         })
     }
 
+    /// Grants only an accepted transfer extra sockets. The receiver still
+    /// authenticates every request, including connections from the same IP.
+    pub(crate) fn allow_session(
+        self: &Arc<Self>,
+        peer: IpAddr,
+        parallel: usize,
+    ) -> Option<SessionAllowance> {
+        if parallel == 0 {
+            return None;
+        }
+        // Keep space for discovery, cancellation and the prepare connection.
+        let capacity = (parallel.min(crate::http::fast::MAX_PARALLEL) + 4).max(self.max_per_ip);
+        if capacity <= self.max_per_ip {
+            return None;
+        }
+        self.counts.lock().unwrap().burst = Some((peer.to_canonical(), capacity));
+        Some(SessionAllowance(self.clone()))
+    }
+
     /// Reserves a slot for a connection from `ip`, released when the permit is dropped.
     ///
     /// Loopback peers only count towards the total: they are on this device
@@ -49,15 +69,21 @@ impl ConnectionLimiter {
         ip: IpAddr,
     ) -> Result<ConnectionPermit, LimitReached> {
         let ip = ip.to_canonical();
+        let caller = ip;
         let ip = (!ip.is_loopback()).then_some(ip);
 
         let mut counts = self.counts.lock().unwrap();
-        if counts.total >= self.max_total {
+        let per_ip = match counts.burst {
+            Some((peer, cap)) if peer == caller => cap,
+            _ => self.max_per_ip,
+        };
+        let extra = per_ip.saturating_sub(self.max_per_ip);
+        if counts.total >= self.max_total + extra {
             return Err(LimitReached::Total);
         }
         if let Some(ip) = ip {
             let count = counts.per_ip.entry(ip).or_default();
-            if *count >= self.max_per_ip {
+            if *count >= per_ip {
                 return Err(LimitReached::PerIp);
             }
             *count += 1;
@@ -73,6 +99,15 @@ impl ConnectionLimiter {
     #[cfg(test)]
     pub(crate) fn total(&self) -> usize {
         self.counts.lock().unwrap().total
+    }
+}
+
+/// Held by the single accepted upload. Dropped on completion or cancellation.
+pub(crate) struct SessionAllowance(Arc<ConnectionLimiter>);
+
+impl Drop for SessionAllowance {
+    fn drop(&mut self) {
+        self.0.counts.lock().unwrap().burst = None;
     }
 }
 
@@ -104,6 +139,29 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn burst_is_scoped_and_reverts_on_drop() {
+        let limiter = ConnectionLimiter::new(64, 8);
+        let peer = ip("192.168.0.3");
+        let other = ip("192.168.0.4");
+        let _others: Vec<_> = (0..8)
+            .map(|_| limiter.try_acquire(other).unwrap())
+            .collect();
+        let permits: Vec<_> = (0..8).map(|_| limiter.try_acquire(peer).unwrap()).collect();
+        assert!(limiter.try_acquire(peer).is_err());
+        let lease = limiter.allow_session(peer, 128);
+        assert!(limiter.try_acquire(other).is_err());
+        let added: Vec<_> = (0..124)
+            .map(|_| limiter.try_acquire(peer).unwrap())
+            .collect();
+        assert!(limiter.try_acquire(peer).is_err());
+        drop(added);
+        drop(lease);
+        assert!(limiter.try_acquire(peer).is_err());
+        drop(permits);
+        assert_eq!(limiter.total(), 8);
     }
 
     #[test]
