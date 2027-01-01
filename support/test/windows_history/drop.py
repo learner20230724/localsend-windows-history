@@ -55,7 +55,7 @@ setup()
 time.sleep(6)
 h=hwnd()
 child=win32gui.GetWindow(h,win32con.GW_CHILD)
-win32gui.SetWindowPos(h,win32con.HWND_TOPMOST,0,0,900,600,win32con.SWP_SHOWWINDOW)
+win32gui.SetWindowPos(h,win32con.HWND_NOTOPMOST,0,0,900,600,win32con.SWP_SHOWWINDOW)
 time.sleep(1)
 snap(h,'history')
 im=Image.open('history.png')
@@ -98,6 +98,7 @@ try:
  for j in range(1,13):
   move(x+int((tx-x)*j/12),y+int((ty-y)*j/12))
  time.sleep(.3)
+ print('over target',win32gui.WindowFromPoint((tx,ty))==target,win32gui.GetCursorPos())
 finally:
  win32api.mouse_event(4,0,0,0,0);time.sleep(.25)
  win32api.SetCursorPos(old)
