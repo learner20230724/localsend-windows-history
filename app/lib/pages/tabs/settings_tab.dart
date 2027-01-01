@@ -1,3 +1,4 @@
+import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
@@ -279,6 +280,15 @@ class SettingsTab extends StatelessWidget {
                     await ref.notifier(settingsProvider).setSaveToHistory(b);
                   },
                 ),
+                if (defaultTargetPlatform == TargetPlatform.windows)
+                  ValueListenableBuilder<bool>(
+                    valueListenable: WindowsHistory.showNames,
+                    builder: (_, show, __) => _BooleanEntry(
+                      label: '历史记录显示文件名',
+                      value: show,
+                      onChanged: WindowsHistory.setShowNames,
+                    ),
+                  ),
                 if (vm.advanced)
                   _BooleanEntry(
                     label: t.settingsTab.receive.verifyChecksums,

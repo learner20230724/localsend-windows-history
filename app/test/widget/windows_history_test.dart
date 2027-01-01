@@ -15,7 +15,7 @@ import '../mocks.mocks.dart';
 void main() {
   for (final compact in [true, false]) {
     testWidgets('Windows selection and file export, compact=$compact', (tester) async {
-      SharedPreferences.setMockInitialValues({'history_learned': true});
+      SharedPreferences.setMockInitialValues({'history_show_names': true});
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('system_date_time_format'),
         (call) async => call.method == 'getDateFormat' ? 'dd/MM/y' : 'HH:mm');
       final store = MockPersistenceService();
@@ -59,6 +59,10 @@ void main() {
       await tester.tap(find.byTooltip('列表'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('缩略图'), findsOneWidget);
+      await tester.drag(find.text('hello'), const Offset(70, 0));
+      await tester.pump();
+      expect(calls.last.method, 'text');
+      expect(calls.last.arguments, 'hello');
       await tester.tap(find.text('hello'));
       await tester.tap(find.text('hello'));
       await tester.pumpAndSettle();

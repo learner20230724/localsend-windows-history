@@ -3,6 +3,11 @@ part of 'receive_history_page.dart';
 class WindowsHistory extends StatefulWidget {
   final bool compact;
   const WindowsHistory({super.key, required this.compact});
+  static final showNames = ValueNotifier<bool>(false);
+  static Future<void> setShowNames(bool value) async {
+    showNames.value = value;
+    await (await SharedPreferences.getInstance()).setBool('history_show_names', value);
+  }
   static bool exporting = false;
   @override
   State<WindowsHistory> createState() => _WindowsHistoryState();
@@ -19,7 +24,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
   Rect? marquee;
   Timer? timer;
   var initial = <String>{};
-  bool collapse = false, grid = true, guide = false;
+  bool collapse = false, grid = true;
   double size = 122;
   int columns = 1;
   double cellWidth = 1, cellHeight = 1;
@@ -32,18 +37,22 @@ class _WindowsHistoryState extends State<WindowsHistory> {
   @override
   void initState() {
     super.initState();
+    WindowsHistory.showNames.addListener(namesChanged);
     SharedPreferences.getInstance().then((prefs) {
       if (!mounted) return;
       setState(() {
         grid = prefs.getBool(keyName) ?? true;
         size = prefs.getDouble('history_zoom') ?? 122;
-        guide = widget.compact && !(prefs.getBool('history_learned') ?? false);
+        WindowsHistory.showNames.value = prefs.getBool('history_show_names') ?? false;
       });
     });
   }
 
+  void namesChanged() => setState(() {});
+
   @override
   void dispose() {
+    WindowsHistory.showNames.removeListener(namesChanged);
     timer?.cancel();
     scroll.dispose();
     focus.dispose();
@@ -161,8 +170,19 @@ class _WindowsHistoryState extends State<WindowsHistory> {
     final items = picked;
     if (items.isEmpty || WindowsHistory.exporting) return;
     if (items.every((e) => e.isMessage)) {
-      if (drag) return notice('文字可用 Ctrl+C 复制');
-      await Clipboard.setData(ClipboardData(text: items.map((e) => e.fileName).join('\n')));
+      final text = items.map((e) => e.fileName).join('\n');
+      if (!drag) {
+        await Clipboard.setData(ClipboardData(text: text));
+        return;
+      }
+      WindowsHistory.exporting = true;
+      try {
+        await shell.invokeMethod<void>('text', text);
+      } on PlatformException {
+        notice('无法拖出文字');
+      } finally {
+        WindowsHistory.exporting = false;
+      }
       return;
     }
     final paths = items.where((e) => !e.isMessage).map((e) => e.path).whereType<String>().map(path.windows.normalize).toSet().toList();
@@ -234,30 +254,34 @@ class _WindowsHistoryState extends State<WindowsHistory> {
     final colors = Theme.of(context).colorScheme;
     final active = selected.contains(e.id);
     final fallback = Icon(e.isMessage ? Icons.chat_bubble_outline : e.fileType.icon,
-        size: grid ? 34 : 24, color: colors.primary);
+        size: grid ? math.min(size * .4, 36.0) : 24, color: colors.primary);
+    final names = WindowsHistory.showNames.value;
     final preview = !e.isMessage && e.fileType == FileType.image && e.path != null
-        ? Image.file(File(e.path!), cacheWidth: grid ? 320 : 96, fit: BoxFit.contain,
+        ? Image.file(File(e.path!), cacheWidth: grid ? (size * 2).round() : 96, fit: BoxFit.contain,
             errorBuilder: (_,__,___) => fallback)
-        : fallback;
+        : e.fileType == FileType.video && e.path != null
+          ? _VideoFrame(key: ValueKey(e.path), file: e.path!, fallback: fallback)
+          : fallback;
     final title = Text(e.fileName, overflow: TextOverflow.ellipsis, maxLines: grid ? 2 : 1,
         textAlign: grid ? TextAlign.center : TextAlign.left);
     final detail = [e.senderAlias, e.timestampString(context), if (!e.isMessage) e.fileSize.asReadableFileSize].join(' · ');
     return Padding(padding: const EdgeInsets.all(4), child: Tooltip(
-      message: detail, waitDuration: const Duration(milliseconds: 700),
+      message: e.isMessage ? detail : e.fileName + "\n" + detail, waitDuration: const Duration(milliseconds: 700),
       child: DecoratedBox(decoration: BoxDecoration(
         color: active ? colors.primary.withValues(alpha: .20) : colors.surfaceContainerLow,
         border: Border.all(color: active ? colors.primary : Colors.transparent),
         borderRadius: BorderRadius.circular(9)),
-        child: Padding(padding: const EdgeInsets.all(6),
-          child: grid ? Column(children: [
+        child: Padding(padding: EdgeInsets.all(grid && !names ? 2 : 6),
+          child: grid && e.isMessage ? Center(child: Text(e.fileName, maxLines: math.max(1, (cellHeight / 24).floor()-1),
+            overflow: TextOverflow.ellipsis)) : grid ? Column(children: [
             Expanded(child: SizedBox.expand(child: preview)),
-            const SizedBox(height: 4), title,
+            if (names && size >= 100) ...[const SizedBox(height: 4), title],
           ]) : Row(children: [
             SizedBox(width: 46, height: 46, child: preview),
             const SizedBox(width: 8),
             Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start, children: [
-                title, Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis,
+                if (names || e.isMessage) title, Text(detail, maxLines: names || e.isMessage ? 1 : 2, overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall),
               ])),
           ])),
@@ -267,7 +291,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
   Widget browser(BuildContext context, BoxConstraints box) {
     columns = grid ? math.max(1, (box.maxWidth / size).floor()) : 1;
     cellWidth = box.maxWidth / columns;
-    cellHeight = grid ? size + 24 : 72;
+    cellHeight = grid ? math.min(size, cellWidth) + (WindowsHistory.showNames.value && size >= 100 ? 32 : 0) : 72;
     final color = Theme.of(context).colorScheme.primary;
     return Listener(behavior: HitTestBehavior.opaque,
       onPointerDown: down, onPointerMove: move, onPointerUp: up,
@@ -281,7 +305,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
             onPointerSignal: (event) {
               if (event is! PointerScrollEvent || !grid || !ctrl) return;
               GestureBinding.instance.pointerSignalResolver.register(event, (_) async {
-                setState(() => size = (size - event.scrollDelta.dy.sign * 12).clamp(92.0, 220.0).toDouble());
+                setState(() => size = (size - event.scrollDelta.dy.sign * 12).clamp(56.0, 480.0).toDouble());
                 (await SharedPreferences.getInstance()).setDouble('history_zoom', size);
               });
             }, child: tile(context, i))),
@@ -324,26 +348,41 @@ class _WindowsHistoryState extends State<WindowsHistory> {
             }),
           if (widget.compact) IconButton(tooltip: '全部历史', icon: const Icon(Icons.open_in_full, size: 19),
             onPressed: () => context.push(() => const ReceiveHistoryPage())),
-          IconButton(tooltip: '操作提示', icon: const Icon(Icons.help_outline, size: 19),
-            onPressed: () => setState(() => guide = !guide)),
-        ]),
-        if (guide) Row(children: [
-          Expanded(child: Text(selected.isEmpty ? '单击选择，双击打开。从空白处拖动可框选。' :
-            '拖到聊天框，或按 Ctrl+C 复制。Ctrl 加选，Shift 连选。', style: Theme.of(context).textTheme.bodySmall)),
-          IconButton(tooltip:'退出引导', onPressed: () async {
-            setState(() => guide = false);
-            (await SharedPreferences.getInstance()).setBool('history_learned', true);
-          }, icon: const Icon(Icons.close, size: 16)),
         ]),
         Expanded(child: entries.isEmpty ? Center(child: Text(t.receiveHistoryPage.empty)) :
           Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: LayoutBuilder(builder: browser))),
         if (grid && entries.isNotEmpty) SizedBox(height: 32, child: Row(children: [
           const Icon(Icons.photo_size_select_small, size: 17),
-          Expanded(child: Slider(min: 92, max: 220, value: size,
+          Expanded(child: Slider(min: 56, max: 480, value: size,
             onChanged: (v) => setState(() => size = v),
             onChangeEnd: (v) async => (await SharedPreferences.getInstance()).setDouble('history_zoom', v))),
           const Icon(Icons.photo_outlined, size: 20),
         ])),
       ])));
   }
+}
+
+class _VideoFrame extends StatefulWidget {
+  final String file;
+  final Widget fallback;
+  const _VideoFrame({super.key, required this.file, required this.fallback});
+  @override
+  State<_VideoFrame> createState() => _VideoFrameState();
+}
+
+class _VideoFrameState extends State<_VideoFrame> {
+  late final frame = _WindowsHistoryState.shell.invokeMethod<Uint8List>('frame', path.windows.normalize(widget.file));
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: frame,
+    builder: (context, snapshot) {
+      final bytes = snapshot.data;
+      if (bytes == null || bytes.isEmpty) return widget.fallback;
+      return Stack(fit: StackFit.expand, children: [
+        Image.memory(bytes, fit: BoxFit.contain, errorBuilder: (_,__,___) => widget.fallback),
+        const Align(alignment: Alignment.bottomLeft, child: Icon(Icons.play_circle_fill, color: Colors.white,
+          size: 20, shadows: [Shadow(blurRadius: 4)])),
+      ]);
+    },
+  );
 }

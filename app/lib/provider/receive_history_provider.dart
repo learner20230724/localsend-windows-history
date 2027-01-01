@@ -5,7 +5,7 @@ import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
-final historyLimit = Platform.isWindows ? 500 : 30;
+final historyLimit = Platform.isWindows ? 2000 : 30;
 
 /// This provider stores the history of received files.
 /// It automatically saves the history to the device's storage.
