@@ -150,16 +150,20 @@ old=win32gui.GetCursorPos()
 def drop(x,y,mode):
  x,y=win32gui.ClientToScreen(child,(x,y))
  p=subprocess.Popen([str(root/'receiver.exe'),mode])
- for _ in range(60):
-  time.sleep(.1)
+ # A WPF window can have a title before its editor is on screen. Wait
+ # until the intended drop point actually belongs to this receiver.
+ for _ in range(100):
+  time.sleep(.06)
   target=win32gui.FindWindow(None,'Local drop test')
-  if target: break
- time.sleep(.3)
- assert target and win32process.GetWindowThreadProcessId(target)[1]==p.pid
- l,t,r,b=win32gui.GetWindowRect(target)
- tx,ty=(l+r)//2,(t+b)//2
+  if not target or not win32gui.IsWindowVisible(target): continue
+  if win32process.GetWindowThreadProcessId(target)[1]!=p.pid: continue
+  l,t,r,b=win32gui.GetWindowRect(target)
+  tx,ty=(l+r)//2,(t+b)//2
+  hit=win32gui.WindowFromPoint((tx,ty))
+  if hit and win32process.GetWindowThreadProcessId(hit)[1]==p.pid: break
+ else:
+  raise AssertionError(f'{mode} receiver did not become a visible drop target')
  assert win32gui.WindowFromPoint((x,y)) in [child,h]
- assert win32process.GetWindowThreadProcessId(win32gui.WindowFromPoint((tx,ty)))[1]==p.pid
  def move(a,b):
   win32api.SetCursorPos((a,b));time.sleep(.075)
  move(x,y)
