@@ -1,3 +1,23 @@
+# LocalSend · Windows History
+
+Windows desktop fork of [LocalSend 1.19.1](https://github.com/localsend/localsend/releases/tag/v1.19.1). The additional controls use Simplified Chinese. This fork keeps the upstream transfer protocol and needs no changes on the other device.
+
+## 接收与拖出
+
+在接收页右侧浏览最近收到的文件。窄窗口里，最近接收显示在设备名称下方。点击展开按钮可以浏览完整历史。两处都能切换缩略图和列表，按住 Ctrl 滚动鼠标滚轮或拖动滑块可调整缩略图大小。
+
+- 单击选中，双击打开。从空白处拖动可框选，移到上下边缘可继续滚动。
+- 按 Ctrl 单击可逐个加选或取消，按 Shift 单击可连续选择。Ctrl+A 全选，Esc 取消选择。
+- 拖动选中的文件到接收文件的应用，也可以按 Ctrl+C 复制。拖出使用 Windows 文件复制操作，保留原件。
+- 双击文字可查看全文，按 Ctrl+C 可复制选中的文字。混合选择时只导出文件。
+- 右键可打开所在目录、查看详情或移除该条历史。Windows 最多保留最近 500 条记录。历史引用文件在磁盘上的位置，移动原文件后需要从新位置打开。
+
+## 构建
+
+检出 windows-history 分支，使用 Flutter 3.41.9。Windows x64 的构建、依赖与测试步骤见 [Windows history 工作流](.github/workflows/windows-history.yml)。构建产物未经上游签名。升级前请备份设置，使用独立配置试用时，在解压目录的可执行文件旁创建内容为 {} 的 settings.json。不要公开个人设置文件。
+
+## Upstream project
+
 # LocalSend
 
 [![CI status][ci-badge]][ci-workflow]
