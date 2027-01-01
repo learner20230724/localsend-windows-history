@@ -67,6 +67,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
 
   void reset() {
     timer?.cancel();
+    timer = null;
     activePointer = null;
     start = pointer = null;
     marquee = null;
