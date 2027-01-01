@@ -139,9 +139,9 @@ void main() {
       expect(call.method, 'pickFiles');
       return {'flags': 1, 'uris': [uri]};
     });
+    MethodCall? request;
     messenger.setMockMethodCallHandler(metadata, (call) async {
-      expect(call.method, 'readPickedFile');
-      expect(call.arguments, {'flags': 1, 'uri': uri});
+      request = call;
       await gate.future;
       return {'name': 'photo.jpg', 'size': 42, 'uri': uri, 'lastModified': null};
     });
@@ -150,13 +150,26 @@ void main() {
       messenger.setMockMethodCallHandler(metadata, null);
     });
     final picked = await android.pickFilesAndroid();
-    final preparing = MediaPreparation.prepare(host.ref, picked!, CrossFileConverters.convertPickedDocument);
+    expect(picked!.single, (uri: uri, flags: 1));
+    Object? failure;
+    final preparing = MediaPreparation.prepare(host.ref, picked, (document) async {
+      try {
+        return await CrossFileConverters.convertPickedDocument(document);
+      } catch (error) {
+        failure = error;
+        rethrow;
+      }
+    });
     final pending = resolveSendFiles(host, pick: _unexpectedPicker);
     await tester.pumpAndSettle();
+    expect(failure, isNull);
+    expect(request?.method, 'readPickedFile');
+    expect(request?.arguments, {'flags': 1, 'uri': uri});
     expect(find.textContaining('0/1'), findsOneWidget);
     gate.complete();
     await tester.pumpAndSettle();
     await preparing;
+    expect(failure, isNull);
     final file = (await pending)!.single;
     expect(file.path, uri);
     expect(file.size, 42);
