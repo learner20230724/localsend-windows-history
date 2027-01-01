@@ -48,7 +48,7 @@ void main() {
       const MethodChannel('system_date_time_format'),
       (call) async => call.method == 'getDateFormat' ? 'dd/MM/y' : 'HH:mm',
     );
-    LocaleSettings.setLocaleSync(AppLocale.zhCn);
+    await tester.runAsync(() => LocaleSettings.setLocale(AppLocale.zhCn));
     await tester.pumpWidget(
       RefenaScope(
         overrides: [tvProvider.overrideWithValue(false), persistenceProvider.overrideWithValue(store)],
