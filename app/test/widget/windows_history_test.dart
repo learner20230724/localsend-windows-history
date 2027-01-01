@@ -80,6 +80,36 @@ void main() {
       await tester.tap(find.text('hello'));
       await tester.pumpAndSettle();
       expect(find.byType(SelectableText), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('缩略图'));
+      await tester.pumpAndSettle();
+      await WindowsHistory.setShowNames(false);
+      await tester.pumpAndSettle();
+      expect(find.text('file0'), findsNothing);
+      expect(find.text('hello'), findsOneWidget);
+      expect(find.byTooltip('操作提示'), findsNothing);
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect(slider.min, 56);
+      expect(slider.max, 480);
+      slider.onChanged!(slider.max);
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byType(GridView));
+      final box = await tester.startGesture(viewport.topLeft + const Offset(-7, 12));
+      await box.moveTo(viewport.bottomLeft + const Offset(98,-3));
+      await tester.pump(const Duration(milliseconds: 1200));
+      await box.up();
+      await tester.pumpAndSettle();
+      expect(find.text('已选 3'), findsOneWidget);
+      // Beginning in the header after scrolling must exclude the hidden first row.
+      await tester.dragFrom(viewport.topLeft + const Offset(104,-22), const Offset(120,86));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 1'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(calls.last.arguments, [r'C:\samples\file1']);
       expect(tester.takeException(), isNull);
     });
   }
