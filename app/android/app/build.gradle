@@ -41,7 +41,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "org.localsend.localsend_app"
+        applicationId "org.localsend.localsend_app.fast"
         // You can update the following values to match your application needs.
         // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-build-configuration.
         minSdkVersion flutter.minSdkVersion
@@ -67,7 +67,10 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // CI exports an unsigned APK. The release key stays on the signing machine.
+            if (rootProject.file("key.properties").exists()) {
+                signingConfig signingConfigs.release
+            }
         }
         debug {
             applicationIdSuffix ".debug"

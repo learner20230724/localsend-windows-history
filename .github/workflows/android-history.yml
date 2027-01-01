@@ -1,0 +1,52 @@
+name: Android Fast ARM64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - name: Prepare open source Android build
+        run: |
+          sh support/scripts/remove_proprietary_dependencies.sh
+          rustup show
+          rustup target add aarch64-linux-android
+          cd app
+          flutter pub get
+
+      - name: Build unsigned ARM64 release
+        working-directory: app
+        run: |
+          flutter build apk --split-per-abi --target-platform android-arm64 --build-number "$((1000 + GITHUB_RUN_NUMBER))"
+          apk=$(find build/app/outputs -name '*arm64-v8a*release*.apk' -print -quit)
+          test -s "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -1)
+          "$tools" -P 16 -f 4 "$apk" "$RUNNER_TEMP/LocalSend-Fast-arm64-unsigned.apk"
+          "$tools" -P 16 -c 4 "$RUNNER_TEMP/LocalSend-Fast-arm64-unsigned.apk"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LocalSend-Fast-arm64-unsigned
+          path: ${{ runner.temp }}/LocalSend-Fast-arm64-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
