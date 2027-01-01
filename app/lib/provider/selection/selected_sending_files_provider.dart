@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
@@ -29,6 +31,49 @@ final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier,
 class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
   @override
   List<CrossFile> init() => [];
+}
+
+/// The picker returns before the original files have been resolved. Keep that
+/// intermediate state separate from the last complete selection.
+final mediaPreparationProvider = StateProvider<MediaPreparation?>((ref) => null);
+
+class MediaPreparation extends ValueNotifier<int> {
+  MediaPreparation(this.total) : super(0);
+
+  final int total;
+  final _done = Completer<List<CrossFile>?>();
+  Future<List<CrossFile>?> get ready => _done.future;
+  bool get ended => _done.isCompleted;
+  bool failed = false;
+  bool waiting = false;
+
+  void cancel(Ref ref) {
+    if (!identical(ref.read(mediaPreparationProvider), this)) return;
+    if (!ended) _done.complete(null);
+    ref.notifier(mediaPreparationProvider).setState((_) => null);
+  }
+
+  /// Publish the batch before the first await. A cancelled or failed batch
+  /// never appends a partial selection or releases the old list to a sender.
+  static Future<void> prepare<T>(Ref ref, List<T> files, Future<CrossFile> Function(T) convert) async {
+    if (files.isEmpty || ref.read(mediaPreparationProvider) != null) return;
+    final batch = MediaPreparation(files.length);
+    ref.notifier(mediaPreparationProvider).setState((_) => batch);
+    try {
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction<T>(files: files, converter: convert, preparation: batch));
+    } catch (error) {
+      if (!batch.ended) {
+        _logger.warning('Could not prepare selected media: ${error.runtimeType}');
+        batch.failed = true;
+        batch._done.complete(null);
+        batch.notifyListeners();
+      }
+      return;
+    }
+    if (batch.ended) return;
+    batch._done.complete(ref.read(selectedSendingFilesProvider));
+    ref.notifier(mediaPreparationProvider).setState((_) => null);
+  }
 }
 
 /// Adds a message.
@@ -120,10 +165,12 @@ class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cro
 class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final Iterable<T> files;
   final Future<CrossFile> Function(T) converter;
+  final MediaPreparation? preparation;
 
   AddFilesAction({
     required this.files,
     required this.converter,
+    this.preparation,
   });
 
   @override
@@ -133,7 +180,13 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
       // we do it sequential because there are bugs
       //  https://github.com/fluttercandies/flutter_photo_manager/issues/589
 
+      final batch = preparation;
+      if (batch != null && batch.ended) return state;
       final crossFile = await converter(file);
+      if (batch != null) {
+        if (batch.ended) return state;
+        batch.value++;
+      }
       final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
       if (!isAlreadySelect) {
         newFiles.add(crossFile);

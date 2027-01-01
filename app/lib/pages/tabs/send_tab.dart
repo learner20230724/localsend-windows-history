@@ -24,6 +24,7 @@ import 'package:localsend_app/widget/dialogs/send_mode_help_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
 import 'package:localsend_app/widget/list_tile/device_placeholder_list_tile.dart';
+import 'package:localsend_app/widget/media_preparation_status.dart';
 import 'package:localsend_app/widget/opacity_slideshow.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
@@ -55,7 +56,15 @@ class SendTab extends StatelessWidget {
           padding: EdgeInsets.zero,
           children: [
             const SizedBox(height: 20),
-            if (vm.selectedFiles.isEmpty) ...[
+            if (vm.preparing case final batch?) ...[
+              Card(
+                margin: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 5, 10, 15),
+                  child: MediaPreparationStatus(batch: batch),
+                ),
+              ),
+            ] else if (vm.selectedFiles.isEmpty) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
                 child: Text(
@@ -219,7 +228,7 @@ class SendTab extends StatelessWidget {
                           device: device,
                           isFavorite: favoriteEntry != null,
                           nameOverride: favoriteEntry?.alias,
-                          vm: vm,
+                          onTap: () async => await vm.onTapDeviceMultiSend(context, device),
                         )
                       : DeviceListTile(
                           device: device,
@@ -521,13 +530,13 @@ class _MultiSendDeviceListTile extends StatelessWidget {
   final Device device;
   final bool isFavorite;
   final String? nameOverride;
-  final SendTabVm vm;
+  final VoidCallback onTap;
 
   const _MultiSendDeviceListTile({
     required this.device,
     required this.isFavorite,
     required this.nameOverride,
-    required this.vm,
+    required this.onTap,
   });
 
   @override
@@ -559,7 +568,7 @@ class _MultiSendDeviceListTile extends StatelessWidget {
       isFavorite: isFavorite,
       nameOverride: nameOverride,
       onDetailsTap: () async => await context.push(() => DeviceDetailsPage(device: device)),
-      onTap: () async => await vm.onTapDeviceMultiSend(context, device),
+      onTap: onTap,
     );
   }
 }

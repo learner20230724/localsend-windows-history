@@ -17,6 +17,7 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
 import 'package:localsend_app/widget/dialogs/address_input_dialog.dart';
 import 'package:localsend_app/widget/dialogs/favorite_dialog.dart';
+import 'package:localsend_app/widget/media_preparation_status.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -24,6 +25,7 @@ import 'package:routerino/routerino.dart';
 
 class SendTabVm {
   final SendMode sendMode;
+  final MediaPreparation? preparing;
   final List<CrossFile> selectedFiles;
   final List<String> localIps;
   final Iterable<Device> nearbyDevices;
@@ -36,6 +38,7 @@ class SendTabVm {
 
   const SendTabVm({
     required this.sendMode,
+    required this.preparing,
     required this.selectedFiles,
     required this.localIps,
     required this.nearbyDevices,
@@ -55,38 +58,39 @@ final sendTabVmProvider = ViewProvider((ref) {
   final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices.values;
   final favoriteDevices = ref.watch(favoritesProvider);
 
+  Future<List<CrossFile>?> selection(BuildContext context, [Device? device]) {
+    return resolveSendFiles(
+      context,
+      target: device?.alias,
+      pick: () => AddFileDialog.open(context: context, options: pickerOptions),
+    );
+  }
+
+  Future<void> send(BuildContext context, Device device) async {
+    final files = await selection(context, device);
+    if (files == null || !context.mounted) return;
+    await ref.notifier(sendProvider).startSession(target: device, files: files, background: false);
+  }
+
   return SendTabVm(
     sendMode: sendMode,
+    preparing: ref.watch(mediaPreparationProvider),
     selectedFiles: selectedFiles,
     localIps: localIps,
     nearbyDevices: nearbyDevices,
     favoriteDevices: favoriteDevices,
     onTapAddress: (context) async {
-      var files = ref.read(selectedSendingFilesProvider);
-      if (files.isEmpty) {
-        await AddFileDialog.open(
-          context: context,
-          options: pickerOptions,
-        );
-      }
-
-      files = ref.read(selectedSendingFilesProvider);
-
-      if (files.isEmpty || !context.mounted) {
-        return;
+      // Let users type the address while the gallery is still resolving.
+      if (ref.read(mediaPreparationProvider) == null && ref.read(selectedSendingFilesProvider).isEmpty) {
+        await AddFileDialog.open(context: context, options: pickerOptions);
+        if (!context.mounted || (ref.read(mediaPreparationProvider) == null && ref.read(selectedSendingFilesProvider).isEmpty)) return;
       }
       final device = await showDialog<Device?>(
         context: context,
         builder: (_) => const AddressInputDialog(),
       );
       if (device != null && context.mounted) {
-        await ref
-            .notifier(sendProvider)
-            .startSession(
-              target: device,
-              files: files,
-              background: false,
-            );
+        await send(context, device);
       }
     },
     onTapFavorite: (context) async {
@@ -95,44 +99,13 @@ final sendTabVmProvider = ViewProvider((ref) {
         builder: (_) => const FavoritesDialog(),
       );
       if (device != null && context.mounted) {
-        var files = ref.read(selectedSendingFilesProvider);
-        if (files.isEmpty) {
-          await AddFileDialog.open(
-            context: context,
-            options: pickerOptions,
-          );
-        }
-
-        files = ref.read(selectedSendingFilesProvider);
-
-        if (files.isEmpty) {
-          return;
-        }
-
-        await ref
-            .notifier(sendProvider)
-            .startSession(
-              target: device,
-              files: files,
-              background: false,
-            );
+        await send(context, device);
       }
     },
     onTapSendMode: (context, mode) async {
       if (mode == SendMode.link) {
-        var files = ref.read(selectedSendingFilesProvider);
-        if (files.isEmpty) {
-          await AddFileDialog.open(
-            context: context,
-            options: pickerOptions,
-          );
-        }
-
-        files = ref.read(selectedSendingFilesProvider);
-
-        if (files.isEmpty || !context.mounted) {
-          return;
-        }
+        final files = await selection(context);
+        if (files == null || !context.mounted) return;
         await context.push(() => WebSharePage(files: files));
         return;
       }
@@ -142,29 +115,7 @@ final sendTabVmProvider = ViewProvider((ref) {
         ref.notifier(sendProvider).clearAllSessions();
       }
     },
-    onTapDevice: (context, device) async {
-      var files = selectedFiles;
-      if (files.isEmpty) {
-        await AddFileDialog.open(
-          context: context,
-          options: pickerOptions,
-        );
-      }
-
-      files = ref.read(selectedSendingFilesProvider);
-
-      if (files.isEmpty) {
-        return;
-      }
-
-      await ref
-          .notifier(sendProvider)
-          .startSession(
-            target: device,
-            files: files,
-            background: false,
-          );
-    },
+    onTapDevice: send,
     onTapDeviceMultiSend: (context, device) async {
       final session = ref.read(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
       if (session != null) {
@@ -189,21 +140,8 @@ final sendTabVmProvider = ViewProvider((ref) {
         }
       }
 
-      var files = ref.read(selectedSendingFilesProvider);
-
-      if (files.isEmpty) {
-        await AddFileDialog.open(
-          context: context,
-          options: pickerOptions,
-        );
-      }
-
-      files = ref.read(selectedSendingFilesProvider);
-
-      if (files.isEmpty) {
-        return;
-      }
-
+      final files = await selection(context, device);
+      if (files == null || !context.mounted) return;
       if (session != null) {
         // close old session
         ref.notifier(sendProvider).closeSession(session.sessionId);

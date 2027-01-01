@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:device_apps/device_apps.dart';
@@ -15,11 +16,18 @@ import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 class CrossFileConverters {
   static Future<CrossFile> convertAssetEntity(AssetEntity asset) async {
     final file = (await asset.originFile)!;
-    final metadata = await readFileMetadata(path: file.path);
+    // Resolve the original via the gallery plugin sequentially, but don't
+    // serialize independent file metadata reads or re-query an existing title.
+    final title = asset.title;
+    final (metadata, length, name) = await (
+      readFileMetadata(path: file.path),
+      file.length(),
+      title == null || title.isEmpty ? asset.titleAsync : Future.value(title),
+    ).wait;
     return CrossFile(
-      name: await asset.titleAsync,
+      name: name,
       fileType: asset.type == AssetType.video ? FileType.video : FileType.image,
-      size: await file.length(),
+      size: length,
       thumbnail: null,
       asset: asset,
       path: file.path,

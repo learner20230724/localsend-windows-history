@@ -270,15 +270,10 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
     }
   });
 
-  if (result != null) {
-    await ref
-        .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
-            files: result,
-            converter: CrossFileConverters.convertAssetEntity,
-          ),
-        );
+  if (result != null && result.isNotEmpty) {
+    // Dismiss the picker sheet immediately. A target can already be chosen
+    // while the complete selection is prepared in the background.
+    unawaited(MediaPreparation.prepare(ref, result, CrossFileConverters.convertAssetEntity));
   }
 }
 
