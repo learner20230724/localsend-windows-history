@@ -109,8 +109,8 @@ class ReceiveHistoryService extends ReduxNotifier<List<ReceiveHistoryEntry>> {
     // A fixed window also bounds delays during continuous transfers.
     _timer ??= Timer(const Duration(milliseconds: 250), () {
       _timer = null;
-      unawaited(flush().catchError((Object error, StackTrace stack) {
-        Logger('ReceiveHistoryService').warning('History checkpoint deferred', error, stack);
+      unawaited(flush().catchError((Object error) {
+        Logger('ReceiveHistoryService').warning('History checkpoint deferred (${error.runtimeType})');
       }));
     });
   }

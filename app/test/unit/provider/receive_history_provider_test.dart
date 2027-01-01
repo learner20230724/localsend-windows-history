@@ -7,6 +7,7 @@ import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/util/shared_preferences/shared_preferences_file.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:mockito/mockito.dart';
+import 'package:path/path.dart' as p;
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:test/test.dart';
 
@@ -183,13 +184,13 @@ void main() {
 
     setUp(() {
       directory = Directory.systemTemp.createTempSync('localsend_history_');
-      journal = File(directory.path + '/settings.json.history-pending');
+      journal = File(p.join(directory.path, 'settings.json.history-pending'));
     });
 
     tearDown(() => directory.deleteSync(recursive: true));
 
     test('a file snapshot preserves adjacent preferences when replacing history', () async {
-      final file = File(directory.path + '/settings.json');
+      final file = File(p.join(directory.path, 'settings.json'));
       final store = SharedPreferencesFile(filePath: file.path, beautify: true);
       await store.setValue('String', 'flutter.alias', 'sample');
       await store.setValue('StringList', 'flutter.history', ['first']);
@@ -201,7 +202,7 @@ void main() {
 
     if (Platform.isWindows) {
       test('a read-only destination retains the previous file and in-memory snapshot', () async {
-        final file = File(directory.path + '/settings.json');
+        final file = File(p.join(directory.path, 'settings.json'));
         final store = SharedPreferencesFile(filePath: file.path);
         await store.setValue('String', 'flutter.alias', 'original');
         final snapshot = file.readAsStringSync();
@@ -244,7 +245,7 @@ void main() {
       final service = ReduxNotifier.test(redux: first);
       await service.dispatchAsync(_add('photo'));
       await service.dispatchAsync(_add('video'));
-      final backup = journal.copySync(directory.path + '/interrupted');
+      final backup = journal.copySync(p.join(directory.path, 'interrupted'));
       await first.flush();
       final bytes = backup.readAsBytesSync();
       backup.writeAsStringSync('\n{"partial":', mode: FileMode.append);
