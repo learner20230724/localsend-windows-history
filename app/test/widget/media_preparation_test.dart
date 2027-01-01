@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/widget/media_preparation_status.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -123,6 +126,70 @@ void main() {
     await tester.pumpAndSettle();
     await preparing;
     expect(host.ref.read(selectedSendingFilesProvider).single.name, 'replacement');
+  });
+
+  testWidgets('the system picker publishes URIs before document metadata is available', (tester) async {
+    final host = await _host(tester);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const picker = MethodChannel('org.localsend.localsend_app/localsend');
+    const metadata = MethodChannel('org.localsend.localsend_app/localsend/metadata');
+    const uri = 'content://test/document/photo';
+    final gate = Completer<void>();
+    messenger.setMockMethodCallHandler(picker, (call) async {
+      expect(call.method, 'pickFiles');
+      return {'flags': 1, 'uris': [uri]};
+    });
+    messenger.setMockMethodCallHandler(metadata, (call) async {
+      expect(call.method, 'readPickedFile');
+      expect(call.arguments, {'flags': 1, 'uri': uri});
+      await gate.future;
+      return {'name': 'photo.jpg', 'size': 42, 'uri': uri, 'lastModified': null};
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(picker, null);
+      messenger.setMockMethodCallHandler(metadata, null);
+    });
+    final picked = await android.pickFilesAndroid();
+    final preparing = MediaPreparation.prepare(host.ref, picked!, CrossFileConverters.convertPickedDocument);
+    final pending = resolveSendFiles(host, pick: _unexpectedPicker);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0/1'), findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+    await preparing;
+    final file = (await pending)!.single;
+    expect(file.path, uri);
+    expect(file.size, 42);
+  });
+
+  testWidgets('a shared caption cannot be sent before its attachments', (tester) async {
+    final host = await _host(tester);
+    final gate = Completer<CrossFile>();
+    final preparing = MediaPreparation.prepare(host.ref, [1], (_) => gate.future, caption: 'caption');
+    final pending = resolveSendFiles(host, pick: _unexpectedPicker);
+    await tester.pumpAndSettle();
+    expect(host.ref.read(selectedSendingFilesProvider), isEmpty);
+    gate.complete(_image('shared'));
+    await tester.pumpAndSettle();
+    await preparing;
+    final files = (await pending)!;
+    expect(files.map((f) => f.fileType), [FileType.text, FileType.image]);
+    expect(files.last.name, 'shared');
+  });
+
+  testWidgets('a replacement share cannot inherit the previous recipient', (tester) async {
+    final host = await _host(tester);
+    final gate = Completer<CrossFile>();
+    final preparing = MediaPreparation.prepare(host.ref, [1], (_) => gate.future, caption: 'cancelled');
+    final pending = resolveSendFiles(host, pick: _unexpectedPicker);
+    await tester.pumpAndSettle();
+    host.ref.read(mediaPreparationProvider)!.cancel(host.ref);
+    await MediaPreparation.prepare(host.ref, [2], (_) async => _image('other'));
+    gate.complete(_image('old'));
+    await tester.pumpAndSettle();
+    await preparing;
+    expect(await pending, isNull);
+    expect(host.ref.read(selectedSendingFilesProvider).single.name, 'other');
   });
 
   testWidgets('an empty selection still opens the picker, and dismissing it does not send', (tester) async {

@@ -30,13 +30,23 @@ Future<String?> pickDirectoryPathAndroid() async {
   return result;
 }
 
-Future<List<FileInfo>?> pickFilesAndroid() async {
-  final result = await _methodChannel.invokeMethod<List>('pickFiles');
-  if (result == null) {
-    return null;
-  }
+typedef PickedDocument = ({String uri, int flags});
 
-  return result.map((e) => FileInfoMapper.fromJson((e as Map).cast<String, dynamic>())).toList();
+Future<List<PickedDocument>?> pickFilesAndroid() async {
+  final result = await _methodChannel.invokeMapMethod<String, dynamic>('pickFiles');
+  if (result == null) return null;
+  final flags = result['flags'] as int;
+  return [for (final uri in (result['uris'] as List).cast<String>()) (uri: uri, flags: flags)];
+}
+
+const _metadataChannel = MethodChannel('org.localsend.localsend_app/localsend/metadata');
+
+Future<FileInfo> readPickedFile(PickedDocument document) async {
+  final info = await _metadataChannel.invokeMapMethod<String, dynamic>('readPickedFile', {
+    'uri': document.uri,
+    'flags': document.flags,
+  });
+  return FileInfoMapper.fromJson(info!);
 }
 
 /// Returns the global "Download" directory, e.g. /storage/emulated/0/Download.

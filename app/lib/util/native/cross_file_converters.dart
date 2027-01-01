@@ -67,7 +67,8 @@ class CrossFileConverters {
     );
   }
 
-  static Future<CrossFile> convertFileInfo(android_channel.FileInfo file) async {
+  static Future<CrossFile> convertPickedDocument(android_channel.PickedDocument document) async {
+    final file = await android_channel.readPickedFile(document);
     return CrossFile(
       name: file.name,
       fileType: file.name.guessFileType(),

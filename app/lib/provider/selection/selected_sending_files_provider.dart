@@ -55,12 +55,19 @@ class MediaPreparation extends ValueNotifier<int> {
 
   /// Publish the batch before the first await. A cancelled or failed batch
   /// never appends a partial selection or releases the old list to a sender.
-  static Future<void> prepare<T>(Ref ref, List<T> files, Future<CrossFile> Function(T) convert) async {
+  static Future<void> prepare<T>(
+    Ref ref,
+    List<T> files,
+    Future<CrossFile> Function(T) convert, {
+    String? caption,
+  }) async {
     if (files.isEmpty || ref.read(mediaPreparationProvider) != null) return;
     final batch = MediaPreparation(files.length);
     ref.notifier(mediaPreparationProvider).setState((_) => batch);
     try {
-      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction<T>(files: files, converter: convert, preparation: batch));
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(
+        AddFilesAction<T>(files: files, converter: convert, preparation: batch, caption: caption),
+      );
     } catch (error) {
       if (!batch.ended) {
         _logger.warning('Could not prepare selected media: ${error.runtimeType}');
@@ -86,10 +93,9 @@ class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cr
     this.index,
   });
 
-  @override
-  List<CrossFile> reduce() {
+  static CrossFile _asFile(String message) {
     final List<int> bytes = utf8.encode(message);
-    final file = CrossFile(
+    return CrossFile(
       name: '${_uuid.v4()}.txt',
       fileType: FileType.text,
       size: bytes.length,
@@ -100,7 +106,11 @@ class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cr
       lastModified: null,
       lastAccessed: null,
     );
+  }
 
+  @override
+  List<CrossFile> reduce() {
+    final file = _asFile(message);
     return List.unmodifiable(
       [
         ...state,
@@ -166,11 +176,13 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
   final Iterable<T> files;
   final Future<CrossFile> Function(T) converter;
   final MediaPreparation? preparation;
+  final String? caption;
 
   AddFilesAction({
     required this.files,
     required this.converter,
     this.preparation,
+    this.caption,
   });
 
   @override
@@ -194,6 +206,7 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
     }
     return List.unmodifiable([
       ...state,
+      if (caption != null && caption!.trim().isNotEmpty) AddMessageAction._asFile(caption!),
       ...newFiles,
     ]);
   }

@@ -18,6 +18,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -78,6 +79,36 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // SAF providers can block on storage or the network. Resolve documents
+        // off the UI thread, only as long as the current selection needs them.
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(
+            messenger, "$CHANNEL/metadata", StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "readPickedFile") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val uri = Uri.parse(call.argument<String>("uri")!!)
+            val flags = call.argument<Int>("flags")!!
+            if (flags != 0) {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                } catch (_: SecurityException) {
+                    // Some providers only grant temporary access to a document.
+                }
+            }
+            val file = FastDocumentFile.fromDocumentUri(applicationContext, uri)
+            if (file == null) {
+                result.error("Error", "Failed to access file", null)
+            } else {
+                result.success(FileInfo(
+                    name = file.name, size = file.size, uri = uri.toString(),
+                    lastModified = file.lastModified?.toRfc3339(),
+                ).toMap())
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CHANNEL
@@ -415,25 +446,8 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-                val resultList = mutableListOf<FileInfo>()
-                for (uri in uriList) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-                    val documentFile = FastDocumentFile.fromDocumentUri(this, uri)
-                    if (documentFile == null) {
-                        pendingResult?.error("Error", "Failed to access file", null)
-                        return
-                    }
-                    resultList.add(
-                        FileInfo(
-                            name = documentFile.name,
-                            size = documentFile.size,
-                            uri = uri.toString(),
-                            lastModified = documentFile.lastModified?.toRfc3339(),
-                        )
-                    )
-                }
-
-                pendingResult?.success(resultList.map { it.toMap() })
+                // Publish the count immediately on return from the picker.
+                pendingResult?.success(mapOf("uris" to uriList.map { it.toString() }, "flags" to takeFlags))
                 pendingResult = null
             }
         }

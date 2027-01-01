@@ -156,15 +156,8 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
   try {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final result = await android_channel.pickFilesAndroid();
-      if (result != null) {
-        await ref
-            .redux(selectedSendingFilesProvider)
-            .dispatchAsync(
-              AddFilesAction(
-                files: result,
-                converter: CrossFileConverters.convertFileInfo,
-              ),
-            );
+      if (result != null && result.isNotEmpty) {
+        unawaited(MediaPreparation.prepare(ref, result, CrossFileConverters.convertPickedDocument));
       }
     } else {
       final result = await openFiles();

@@ -355,6 +355,17 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
   @override
   Future<void> reduce() async {
     final message = payload.content;
+    final files = payload.attachments?.whereType<SharedAttachment>().toList() ?? <SharedAttachment>[];
+    if (defaultTargetPlatform == TargetPlatform.android && (files.isNotEmpty || (message?.trim().isNotEmpty ?? false))) {
+      // A new share must never be sent to a target queued for an earlier one.
+      ref.read(mediaPreparationProvider)?.cancel(ref);
+      if (files.isNotEmpty) {
+        final preparing = MediaPreparation.prepare(ref, files, CrossFileConverters.convertSharedAttachment, caption: message);
+        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+        await preparing;
+        return;
+      }
+    }
     if (message != null && message.trim().isNotEmpty) {
       ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: message));
     }
@@ -362,7 +373,7 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
         .redux(selectedSendingFilesProvider)
         .dispatchAsync(
           AddFilesAction(
-            files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
+            files: files,
             converter: CrossFileConverters.convertSharedAttachment,
           ),
         );
