@@ -56,9 +56,22 @@ void main() {
       await tester.dragFrom(origin + const Offset(1,1), const Offset(190,90));
       await tester.pump();
       expect(find.text('已选 2'), findsOneWidget);
+      // Start in the outer left gutter, then on the empty header beside the count.
+      await tester.dragFrom(origin + const Offset(-11,30), const Offset(75,32));
+      await tester.pump();
+      expect(find.text('已选 1'), findsOneWidget);
+      await tester.dragFrom(origin + const Offset(105,-20), const Offset(100,90));
+      await tester.pump();
+      expect(find.text('已选 2'), findsOneWidget);
+      await tester.dragFrom(origin + const Offset(785,30), const Offset(-70,40));
+      await tester.pump();
+      expect(find.text('已选 1'), findsOneWidget);
       await tester.tap(find.byTooltip('列表'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('缩略图'), findsOneWidget);
+      await tester.dragFrom(origin + const Offset(-8, 10), const Offset(190, 94));
+      await tester.pump();
+      expect(find.text('已选 2'), findsOneWidget);
       await tester.drag(find.text('hello'), const Offset(70, 0));
       await tester.pump();
       expect(calls.last.method, 'text');

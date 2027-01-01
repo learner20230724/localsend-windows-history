@@ -15,6 +15,11 @@ class WindowsHistory extends StatefulWidget {
 
 class _WindowsHistoryState extends State<WindowsHistory> {
   static const shell = MethodChannel('localsend/history');
+  final viewportKey = GlobalKey();
+  final actionsKey = GlobalKey();
+  final zoomKey = GlobalKey();
+  Rect viewport = Rect.zero;
+  int? activePointer;
   final focus = FocusNode();
   final scroll = ScrollController();
   final selected = <String>{};
@@ -61,6 +66,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
 
   void reset() {
     timer?.cancel();
+    activePointer = null;
     start = pointer = null;
     marquee = null;
     pressed = null;
@@ -71,12 +77,24 @@ class _WindowsHistoryState extends State<WindowsHistory> {
       cellWidth, cellHeight).deflate(4);
 
   void down(PointerDownEvent e) {
-    if (WindowsHistory.exporting) return;
+    if (WindowsHistory.exporting || !scroll.hasClients || activePointer != null) return;
+    // Measure the real viewport so padding, header height and DPI are never guessed.
+    Rect region(GlobalKey key) {
+      final box = key.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null) return Rect.zero;
+      return (box.localToGlobal(Offset.zero) - e.position + e.localPosition) & box.size;
+    }
+    if (region(actionsKey).contains(e.localPosition) || region(zoomKey).contains(e.localPosition)) return;
+    viewport = region(viewportKey);
+    if (viewport.isEmpty) return;
+    if (scroll.position.maxScrollExtent > 0 && viewport.contains(e.localPosition) &&
+        e.localPosition.dx >= viewport.right - 10) return;
     focus.requestFocus();
     reset();
-    final p = e.localPosition + Offset(0, scroll.offset);
+    activePointer = e.pointer;
+    final p = e.localPosition - viewport.topLeft + Offset(0, scroll.offset);
     final i = (p.dy / cellHeight).floor() * columns + (p.dx / cellWidth).floor();
-    final hit = i >= 0 && i < entries.length && bounds(i).contains(p);
+    final hit = viewport.contains(e.localPosition) && i >= 0 && i < entries.length && bounds(i).contains(p);
     final right = e.buttons == 2;
     if (!right && e.buttons != 1) return;
     if (!right) start = p;
@@ -108,8 +126,8 @@ class _WindowsHistoryState extends State<WindowsHistory> {
   }
 
   void move(PointerMoveEvent e) {
-    if (start == null || e.buttons != 1) return;
-    pointer = e.localPosition;
+    if (e.pointer != activePointer || start == null || e.buttons != 1) return;
+    pointer = e.localPosition - viewport.topLeft;
     if (marquee == null && (pointer! + Offset(0, scroll.offset) - start!).distance < 5) return;
     lastClick = null;
     if (pressed != null) {
@@ -134,16 +152,18 @@ class _WindowsHistoryState extends State<WindowsHistory> {
 
   void updateBox() {
     final rect = Rect.fromPoints(start!, pointer! + Offset(0, scroll.offset));
+    final visible = rect.intersect(Rect.fromLTWH(0, scroll.offset, viewport.width, viewport.height));
     setState(() {
-      marquee = rect.shift(Offset(0, -scroll.offset));
+      marquee = rect.shift(viewport.topLeft - Offset(0, scroll.offset));
       selected..clear()..addAll(initial);
       for (int i = 0; i < entries.length; i++) {
-        if (rect.overlaps(bounds(i))) selected.add(entries[i].id);
+        if (!visible.isEmpty && visible.overlaps(bounds(i))) selected.add(entries[i].id);
       }
     });
   }
 
   void up(PointerUpEvent e) {
+    if (e.pointer != activePointer) return;
     final id = pressed;
     if (start != null && id != null && !ctrl && !shift) {
       if (collapse) selected..clear()..add(id);
@@ -275,7 +295,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
           child: grid && e.isMessage ? Center(child: Text(e.fileName, maxLines: math.max(1, (cellHeight / 24).floor()-1),
             overflow: TextOverflow.ellipsis)) : grid ? Column(children: [
             Expanded(child: SizedBox.expand(child: preview)),
-            if (names && size >= 100) ...[const SizedBox(height: 4), title],
+            if (names) ...[const SizedBox(height: 4), title],
           ]) : Row(children: [
             SizedBox(width: 46, height: 46, child: preview),
             const SizedBox(width: 8),
@@ -291,13 +311,8 @@ class _WindowsHistoryState extends State<WindowsHistory> {
   Widget browser(BuildContext context, BoxConstraints box) {
     columns = grid ? math.max(1, (box.maxWidth / size).floor()) : 1;
     cellWidth = box.maxWidth / columns;
-    cellHeight = grid ? math.min(size, cellWidth) + (WindowsHistory.showNames.value && size >= 100 ? 32 : 0) : 72;
-    final color = Theme.of(context).colorScheme.primary;
-    return Listener(behavior: HitTestBehavior.opaque,
-      onPointerDown: down, onPointerMove: move, onPointerUp: up,
-      onPointerCancel: (_) => setState(reset),
-      child: Stack(fit: StackFit.expand, children: [
-        GridView.builder(controller: scroll, primary: false,
+    cellHeight = grid ? math.min(size, cellWidth) + (WindowsHistory.showNames.value ? 32 : 0) : 72;
+    return GridView.builder(key: viewportKey, controller: scroll, primary: false,
           padding: EdgeInsets.zero, itemCount: entries.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns, mainAxisExtent: cellHeight),
@@ -308,11 +323,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
                 setState(() => size = (size - event.scrollDelta.dy.sign * 12).clamp(56.0, 480.0).toDouble());
                 (await SharedPreferences.getInstance()).setDouble('history_zoom', size);
               });
-            }, child: tile(context, i))),
-        if (marquee != null) Positioned.fromRect(rect: marquee!,
-          child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
-            color: color.withValues(alpha: .14), border: Border.all(color: color))))),
-      ]));
+            }, child: tile(context, i)));
   }
 
   Future<void> clear() async {
@@ -327,12 +338,21 @@ class _WindowsHistoryState extends State<WindowsHistory> {
     entries = context.watch(receiveHistoryProvider);
     final ids = entries.map((e) => e.id).toSet();
     selected.removeWhere((id) => !ids.contains(id));
-    return Focus(focusNode: focus, onKeyEvent: onKey, child: Padding(
+    final color = Theme.of(context).colorScheme.primary;
+    return Focus(focusNode: focus, onKeyEvent: onKey, child: Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: down, onPointerMove: move, onPointerUp: up,
+      onPointerCancel: (event) {
+        if (event.pointer == activePointer) setState(reset);
+      },
+      child: Stack(fit: StackFit.expand, children: [
+      Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 4), child: Column(children: [
         Row(children: [
           Expanded(child: Text(selected.isNotEmpty ? '已选 ' + selected.length.toString() :
               widget.compact ? '最近接收' : entries.length.toString() + ' 条记录',
               maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
+          Row(key: actionsKey, mainAxisSize: MainAxisSize.min, children: [
           if (!widget.compact) ...[
             IconButton(tooltip: '打开接收文件夹', icon: const Icon(Icons.folder_open),
               onPressed: () async {
@@ -348,17 +368,22 @@ class _WindowsHistoryState extends State<WindowsHistory> {
             }),
           if (widget.compact) IconButton(tooltip: '全部历史', icon: const Icon(Icons.open_in_full, size: 19),
             onPressed: () => context.push(() => const ReceiveHistoryPage())),
+          ]),
         ]),
         Expanded(child: entries.isEmpty ? Center(child: Text(t.receiveHistoryPage.empty)) :
           Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: LayoutBuilder(builder: browser))),
-        if (grid && entries.isNotEmpty) SizedBox(height: 32, child: Row(children: [
+        if (grid && entries.isNotEmpty) SizedBox(key: zoomKey, height: 32, child: Row(children: [
           const Icon(Icons.photo_size_select_small, size: 17),
           Expanded(child: Slider(min: 56, max: 480, value: size,
             onChanged: (v) => setState(() => size = v),
             onChangeEnd: (v) async => (await SharedPreferences.getInstance()).setDouble('history_zoom', v))),
           const Icon(Icons.photo_outlined, size: 20),
         ])),
-      ])));
+      ])),
+      if (marquee != null) Positioned.fromRect(rect: marquee!,
+        child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
+          color: color.withValues(alpha: .14), border: Border.all(color: color))))),
+    ])));
   }
 }
 
