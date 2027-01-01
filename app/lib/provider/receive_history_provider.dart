@@ -87,7 +87,14 @@ class ReceiveHistoryService extends ReduxNotifier<List<ReceiveHistoryEntry>> {
     } else {
       // Commit the small change before returning; a process exit never needs
       // to wait for a debounce timer. File.close hands the bytes to the OS.
-      file.writeAsStringSync('\n' + jsonEncode(add?.toJson() ?? remove), mode: FileMode.append);
+      try {
+        file.writeAsStringSync('\n' + jsonEncode(add?.toJson() ?? remove), mode: FileMode.append);
+      } on FileSystemException {
+        // An unavailable sidecar must not prevent a normal preferences save.
+        await _persistence.setReceiveHistory(updated);
+        if (file.existsSync()) file.deleteSync();
+        return _latest = updated;
+      }
       _latest = updated;
       if (add == null) {
         await _flush();

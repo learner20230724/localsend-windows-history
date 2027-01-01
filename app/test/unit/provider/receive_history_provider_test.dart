@@ -199,6 +199,33 @@ void main() {
       expect(directory.listSync().map((f) => f.path), [file.path]);
     });
 
+    if (Platform.isWindows) {
+      test('a read-only destination retains the previous file and in-memory snapshot', () async {
+        final file = File(directory.path + '/settings.json');
+        final store = SharedPreferencesFile(filePath: file.path);
+        await store.setValue('String', 'flutter.alias', 'original');
+        final snapshot = file.readAsStringSync();
+        expect(Process.runSync('attrib.exe', ['+R', file.path]).exitCode, 0);
+        try {
+          expect(() => store.setValue('String', 'flutter.alias', 'replacement'), throwsA(isA<FileSystemException>()));
+          expect(file.readAsStringSync(), snapshot);
+          expect((await store.getAll())['flutter.alias'], 'original');
+          expect(directory.listSync().map((f) => f.path), [file.path]);
+        } finally {
+          Process.runSync('attrib.exe', ['-R', file.path]);
+        }
+      });
+    }
+
+    test('a blocked journal falls back to an immediate full save', () async {
+      Directory(journal.path).createSync();
+      final history = ReceiveHistoryService(persistenceService, journal: journal);
+      final service = ReduxNotifier.test(redux: history);
+      await service.dispatchAsync(_add('photo'));
+      expect(service.state, [_createEntry('photo')]);
+      verify(persistenceService.setReceiveHistory([_createEntry('photo')])).called(1);
+    });
+
     test('accepts a concurrent burst in order with one full save', () async {
       final history = ReceiveHistoryService(persistenceService, journal: journal);
       final service = ReduxNotifier.test(redux: history);

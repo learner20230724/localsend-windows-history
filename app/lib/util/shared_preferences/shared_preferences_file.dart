@@ -17,7 +17,7 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
     this.beautify = false,
   }) : _file = File(filePath);
 
-  late final Map<String, Object> _cache = _getAll();
+  late Map<String, Object> _cache = _getAll();
 
   bool exists() {
     return _file.existsSync();
@@ -52,33 +52,36 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
 
   @override
   Future<bool> remove(String key) {
-    _cache.remove(key);
-    _write(_cache);
+    _write({..._cache}..remove(key));
     return Future.value(true);
   }
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) {
-    _cache[key] = value;
-    _write(_cache);
+    _write({..._cache, key: value});
     return Future.value(true);
   }
 
-  void _write(Map<String, dynamic> data) {
+  void _write(Map<String, Object> data) {
     if (!_file.existsSync()) {
       _file.createSync(recursive: true);
     }
 
     final contents = (beautify ? _beautyEncoder : _encoder).convert(data);
-    if (!Platform.isWindows) {
+    if (Platform.isWindows) {
+      // Never truncate the baseline while a new history checkpoint is being
+      // written. A second launch can initialize settings before hand-off.
+      final staging = File(_file.path + '.writing.' + pid.toString());
+      try {
+        staging.writeAsStringSync(contents);
+        staging.renameSync(_file.path);
+      } on FileSystemException {
+        if (staging.existsSync()) staging.deleteSync();
+        rethrow;
+      }
+    } else {
       _file.writeAsStringSync(contents);
-      return;
     }
-
-    // The journal contains only new entries. Never truncate the baseline
-    // settings/history while a new checkpoint is still being written.
-    final staging = File(_file.path + '.writing');
-    staging.writeAsStringSync(contents);
-    staging.renameSync(_file.path);
+    _cache = data;
   }
 }
