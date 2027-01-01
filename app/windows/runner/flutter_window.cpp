@@ -25,6 +25,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  void RegisterHistory(flutter::BinaryMessenger*, HWND);
+  RegisterHistory(flutter_controller_->engine()->messenger(), flutter_controller_->view()->GetNativeWindow());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   return true;
 }
