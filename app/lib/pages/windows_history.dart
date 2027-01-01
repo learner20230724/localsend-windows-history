@@ -165,7 +165,7 @@ class _WindowsHistoryState extends State<WindowsHistory> {
       await Clipboard.setData(ClipboardData(text: items.map((e) => e.fileName).join('\n')));
       return;
     }
-    final paths = items.where((e) => !e.isMessage).map((e) => e.path).whereType<String>().toSet().toList();
+    final paths = items.where((e) => !e.isMessage).map((e) => e.path).whereType<String>().map(path.windows.normalize).toSet().toList();
     if (paths.isEmpty || items.any((e) => !e.isMessage && e.path == null)) return notice('文件没有本地路径');
     if (items.any((e) => e.isMessage)) notice('仅${drag ? "拖出" : "复制"}所选文件，文字保留在历史中');
     WindowsHistory.exporting = drag;
@@ -277,7 +277,14 @@ class _WindowsHistoryState extends State<WindowsHistory> {
           padding: EdgeInsets.zero, itemCount: entries.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns, mainAxisExtent: cellHeight),
-          itemBuilder: tile),
+          itemBuilder: (context, i) => Listener(
+            onPointerSignal: (event) {
+              if (event is! PointerScrollEvent || !grid || !ctrl) return;
+              GestureBinding.instance.pointerSignalResolver.register(event, (_) async {
+                setState(() => size = (size - event.scrollDelta.dy.sign * 12).clamp(92.0, 220.0).toDouble());
+                (await SharedPreferences.getInstance()).setDouble('history_zoom', size);
+              });
+            }, child: tile(context, i))),
         if (marquee != null) Positioned.fromRect(rect: marquee!,
           child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
             color: color.withValues(alpha: .14), border: Border.all(color: color))))),

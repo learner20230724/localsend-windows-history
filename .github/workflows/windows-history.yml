@@ -4,12 +4,19 @@ on:
     branches: [windows-history]
 permissions:
   contents: read
-concurrency:
-  group: windows-history
-  cancel-in-progress: false
 env:
   FLUTTER_VERSION: "3.41.9"
 jobs:
+  selection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.9"
+          cache: true
+      - working-directory: app
+        run: flutter test test/widget/windows_history_test.dart test/unit/provider/receive_history_provider_test.dart
   windows:
     runs-on: windows-latest
     steps:
@@ -27,6 +34,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: "stable"
+          cache: true
 
       # Required by the CMake install step (app/windows/CMakeLists.txt installs localsend_msix_helper.msix)
       - name: Build MSIX helper

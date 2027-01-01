@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent, GestureBinding;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_isolates/model/file_type.dart';
