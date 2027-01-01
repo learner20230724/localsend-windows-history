@@ -16,7 +16,7 @@ jobs:
           flutter-version: "3.41.9"
           cache: true
       - working-directory: app
-        run: flutter test test/widget/media_recipient_test.dart test/widget/media_preparation_test.dart test/widget/windows_history_test.dart test/unit/provider/receive_history_provider_test.dart
+        run: flutter test test/widget/receive_split_test.dart test/widget/media_recipient_test.dart test/widget/media_preparation_test.dart test/widget/windows_history_test.dart test/unit/provider/receive_history_provider_test.dart
       - working-directory: packages/localsend_isolates
         run: flutter test test/upload_window_test.dart
   transport:

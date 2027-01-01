@@ -34,6 +34,7 @@ jobs:
           name: sample-drag
           path: |
             history.png
+            split-*.png
             selected.png
             gutter.png
             header.png
