@@ -1,6 +1,18 @@
-# LocalSend · Windows History
+# LocalSend · Windows History & Android Fast
 
-Windows desktop fork of [LocalSend 1.19.1](https://github.com/localsend/localsend/releases/tag/v1.19.1). The additional controls use Simplified Chinese. This fork keeps the upstream transfer protocol and needs no changes on the other device.
+Independent fork of [LocalSend 1.19.1](https://github.com/localsend/localsend/releases/tag/v1.19.1) for Windows x64 and Android ARM64. It supports stock LocalSend peers. Both ends must support the extension to enable higher parallelism.
+
+## 发送照片和视频
+
+在安卓端选好照片后就能点接收设备。文件还在准备时，窗口显示设备名称和已准备的数量。全部就绪后自动发起传输，对方的接收确认和 PIN 设置照常生效。在等待窗口点「取消」可撤回这次发送，照片仍会准备好，方便改选设备。在发送页关闭准备进度可以放弃这批文件。
+
+从系统相册分享带文字的图片时，文字和附件一起准备。读取失败时不会自动发送已有内容。安卓高速版使用独立的包名和设置。若同时安装了官方版，请先退出其中一个，避免两者占用同一个接收端口。
+
+## 传输方式
+
+- 高速版之间传多份文件时，从最多 8 路开始。传得更快就尝试增加并发，达到瓶颈时退回上一档，遇到失败也会降低并发。最高 128 路，同时受本次接收的文件数限制。
+- 单独发送一个大文件时，32 MiB 起用 4 路，128 MiB 起用 8 路。发送端按顺序读取原文件，每 256 KiB 轮换连接。接收端按原顺序写到同一个文件中，沿用原有的进度、校验和重试流程。
+- 高速模式通过 LocalSend v2 的传输准备请求协商。额外连接额度只授予本次已接受传输的来源地址，结束时收回。与普通版互传时，仍按原来的方式最多同时发送两个文件。浏览器分享沿用原有流程。
 
 ## 接收与拖出
 
@@ -17,6 +29,8 @@ Windows desktop fork of [LocalSend 1.19.1](https://github.com/localsend/localsen
 ## 构建
 
 检出 windows-history 分支，使用 Flutter 3.41.9。Windows x64 的构建、依赖与测试步骤见 [Windows history 工作流](.github/workflows/windows-history.yml)。构建产物未经上游签名。升级前请备份设置，使用独立配置试用时，在解压目录的可执行文件旁创建内容为 {} 的 settings.json。不要公开个人设置文件。
+
+[Android ARM64 工作流](.github/workflows/android-history.yml)生成未签名 APK。安装前请用自己的发行密钥签名，后续更新沿用同一把密钥。签名文件和口令请保存在仓库外。
 
 ## Upstream project
 
