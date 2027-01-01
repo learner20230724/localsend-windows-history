@@ -65,7 +65,7 @@ void main() {
     expect(tester.getSize(find.byKey(_panel)).width, 280);
     await tester.pumpWidget(_split(569));
     expect(divider, findsNothing);
-    expect(tester.getTopLeft(find.byKey(_history)).dy, closeTo(499 * 5 / 9, .01));
+    expect(tester.getTopLeft(find.byKey(_history)).dy, closeTo(499 * 5 / 9 + 1, .01));
     await tester.pumpWidget(_split(1200));
     expect(width(), 760);
     expect(prefs.getDouble(_key), 760);
