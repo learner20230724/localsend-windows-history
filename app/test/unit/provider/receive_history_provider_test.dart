@@ -346,6 +346,6 @@ ReceiveHistoryEntry _createEntry(String id) {
     isMessage: false,
     fileSize: 123,
     senderAlias: 'senderAlias',
-    timestamp: DateTime(2021, 1, 1),
+    timestamp: DateTime.utc(2021, 1, 1),
   );
 }

@@ -63,7 +63,10 @@ class ReceiveHistoryService extends ReduxNotifier<List<ReceiveHistoryEntry>> {
   // result. Queue the entire read/modify/write and keep its committed head.
   Future<T> _ordered<T>(Future<T> Function() work) {
     final next = _tail.then((_) => work());
-    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    // Give Refena a turn to publish this result before the next reducer
+    // finishes. Synchronously cascading futures can otherwise publish in
+    // reverse order, leaving the first entry on screen after a burst.
+    _tail = next.then<void>((_) => Future<void>.microtask(() {}), onError: (Object _) {});
     return next;
   }
 
