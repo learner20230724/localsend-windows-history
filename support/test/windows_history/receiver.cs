@@ -8,7 +8,7 @@ class Receiver: Form {
     if (Environment.GetCommandLineArgs().Contains("text")) {
       var editor = new System.Windows.Controls.TextBox {AcceptsReturn=true, AllowDrop=true};
       var win = new System.Windows.Window {Topmost=true, Left=5,Top=100, Width=265,Height=260,Title="Local drop test",Content=editor};
-      editor.PreviewDragEnter+=(s,e)=>Console.WriteLine(String.Join(",",e.Data.GetFormats()));
+      editor.PreviewDragEnter+=(s,e)=>File.WriteAllText("formats.txt",String.Join(",",e.Data.GetFormats()));
       editor.TextChanged+=(s,e)=>{
         if(editor.Text.Length==0)return;
         File.WriteAllText("text-result.txt",editor.Text);

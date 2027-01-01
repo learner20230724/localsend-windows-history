@@ -83,8 +83,11 @@ old=win32gui.GetCursorPos()
 def drop(x,y,mode):
  x,y=win32gui.ClientToScreen(child,(x,y))
  p=subprocess.Popen([str(root/'receiver.exe'),mode])
- time.sleep(.7)
- target=win32gui.FindWindow(None,'Local drop test')
+ for _ in range(60):
+  time.sleep(.1)
+  target=win32gui.FindWindow(None,'Local drop test')
+  if target: break
+ time.sleep(.3)
  assert target and win32process.GetWindowThreadProcessId(target)[1]==p.pid
  l,t,r,b=win32gui.GetWindowRect(target)
  tx,ty=(l+r)//2,(t+b)//2
