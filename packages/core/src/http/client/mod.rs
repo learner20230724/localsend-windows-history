@@ -1,5 +1,6 @@
 mod scoped_host;
 mod server_cert_verifier;
+mod striped;
 mod url;
 pub mod v2;
 pub mod v3;
@@ -153,9 +154,33 @@ impl LsHttpClient {
         progress: impl Fn(u64) + Send + 'static,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<(), ClientError> {
-        let body = upload_body(content, progress);
         match self {
             LsHttpClient::V2(client) => {
+                let lanes = crate::http::fast::lanes(session_id);
+                if lanes > 1 {
+                    return striped::upload(
+                        content,
+                        lanes,
+                        progress,
+                        cancel.clone(),
+                        |index, body| {
+                            client.upload_part(
+                                protocol,
+                                ip,
+                                port,
+                                public_key.clone(),
+                                session_id,
+                                file_id,
+                                token,
+                                body,
+                                cancel.clone(),
+                                Some(index),
+                            )
+                        },
+                    )
+                    .await;
+                }
+                let body = upload_body(content, progress);
                 client
                     .upload(
                         protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
@@ -163,6 +188,7 @@ impl LsHttpClient {
                     .await
             }
             LsHttpClient::V3(client) => {
+                let body = upload_body(content, progress);
                 client
                     .upload(
                         protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
@@ -276,6 +302,8 @@ fn build_reqwest_client(
     let mut builder = reqwest::Client::builder()
         .tls_backend_preconfigured(tls_config)
         .tls_info(true)
+        // Keep a small reusable pool once a negotiated transfer has drained.
+        .pool_max_idle_per_host(6)
         // Peers are on the local network: never dial them through a system or
         // environment proxy. Proxied connections also lose the `TlsInfo`
         // response extension that the certificate checks below rely on (#3299).
