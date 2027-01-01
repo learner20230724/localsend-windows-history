@@ -90,17 +90,59 @@ def sweep(sx,sy,ex,ey,name):
  finally:
   win32api.mouse_event(4,0,0,0,0)
  time.sleep(.25)
-# Find the first image's actual left pixel. The gutter extends 19 pixels to the divider.
-edge=min(px for px in range(im.width) if im.getpixel((px,y))==(19,109,104))
+def first_edge(frame):
+ return min(px for px in range(frame.width) if frame.getpixel((px,y))==(19,109,104))
+def border(frame, left):
+ return [frame.getpixel((left+i,y+12)) for i in range(-5,0)]
+def saved_width():
+ return json.loads((test/'settings.json').read_text(encoding='utf8')).get('flutter.history_panel_width')
+
+# Leave room to move the divider without hitting the receive panel's minimum.
+# Keep both images selected throughout the resize, reset and window restoration.
+win32gui.SetWindowPos(h,win32con.HWND_NOTOPMOST,0,0,1000,600,win32con.SWP_SHOWWINDOW)
+time.sleep(.6)
+snap(h,'split-start')
+before=Image.open('split-start.png')
+left=first_edge(before)
+assert saved_width() is None
+# The first colored pixel is 19 px inside history. A 9 px resize handle
+# immediately precedes history, so its center is another 4 px to the left.
+grip=left-19-4
+sweep(grip,y,grip-88,y,'split-drag')
+during=Image.open('split-drag.png')
+new_left=first_edge(during)
+saved=saved_width()
+print('History divider:',left,'->',new_left,'saved width:',saved)
+assert left-new_left>=40, (left,new_left)
+assert saved is not None and abs(saved-(during.width-new_left+19))<=3, saved
+# Double-click the relocated divider, keeping both presses within 300 ms.
+win32api.SetCursorPos(win32gui.ClientToScreen(child,(new_left-19-4,y)))
+time.sleep(.15)
+for _ in range(2):
+ win32api.mouse_event(2,0,0,0,0)
+ time.sleep(.04)
+ win32api.mouse_event(4,0,0,0,0)
+ time.sleep(.07)
+time.sleep(.45)
+snap(h,'split-reset')
+assert saved_width() is None
+assert abs(first_edge(Image.open('split-reset.png'))-left)<=1
+win32gui.SetWindowPos(h,win32con.HWND_NOTOPMOST,0,0,900,600,win32con.SWP_SHOWWINDOW)
+time.sleep(.6)
+snap(h,'split-restored')
+restored=Image.open('split-restored.png')
+selected=Image.open('selected.png')
+edge=first_edge(im)
+second=min(px for px in range(im.width) if im.getpixel((px,y2))==(179,71,52))
+for px in (edge,second):
+ assert border(restored,px)==border(selected,px)!=border(im,px)
+print('History live resize, saved width, double-click reset and selection retention passed')
 sweep(edge-15, y, edge+70, y+35,'gutter')
 snap(h,'one')
 sweep(edge+99, 25, x2, y+30,'header')
 snap(h,'two')
-def border(frame, left):
- return [frame.getpixel((left+i,y+12)) for i in range(-5,0)]
 one=Image.open('one.png')
 two=Image.open('two.png')
-second=min(px for px in range(im.width) if im.getpixel((px,y2))==(179,71,52))
 assert border(one,edge)!=border(im,edge) and border(one,second)==border(im,second)
 assert border(two,edge)!=border(im,edge) and border(two,second)!=border(im,second)
 x3,y3=locate((80,95,181))
