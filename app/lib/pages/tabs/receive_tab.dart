@@ -20,6 +20,7 @@ import 'package:localsend_app/widget/dialogs/whats_new_dialog.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/rotating_widget.dart';
+import 'package:localsend_app/widget/windows_receive_split.dart';
 import 'package:localsend_isolates/util/sleep.dart';
 import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -137,21 +138,7 @@ class _ReceiveTabState extends State<ReceiveTab> {
       ],
     );
     if (Theme.of(context).platform != TargetPlatform.windows) return panel;
-    return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth < 570) {
-        return Column(children: [
-          Expanded(flex: 5, child: panel),
-          const Divider(height: 1),
-          const Expanded(flex: 4, child: WindowsHistory(compact: true)),
-        ]);
-      }
-      return Row(children: [
-        Expanded(child: panel),
-        const VerticalDivider(width: 1),
-        SizedBox(width: (box.maxWidth * .47).clamp(280.0, 620.0).toDouble(),
-          child: const WindowsHistory(compact: true)),
-      ]);
-    });
+    return WindowsReceiveSplit(panel: panel, history: const WindowsHistory(compact: true));
   }
 }
 
